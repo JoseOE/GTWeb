@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 // Lo que cada gimnasio le paga a GymTrack.
 //
@@ -272,16 +273,26 @@ public class SuscripcionService {
     // ─────────────────────────── Panel del equipo ───────────────────────────
 
     public Map<String, Object> vistaEquipo() {
-        PreciosSuscripcion precios = precios();
         LocalDate hoy = Fechas.hoy();
         Map<String, User> duenos = new LinkedHashMap<>();
+        Map<String, Object> r = vistaEquipo(gyms.findAll(),
+                g -> g.getOwnerId() == null ? null : duenos.computeIfAbsent(g.getOwnerId(), id -> users.findById(id).orElse(null)),
+                pagos.findByPagadoEnGreaterThanEqual(inicioDelAnio(hoy)), precios(), hoy);
+        // Los últimos pagos pueden ser del año pasado.
+        r.put("pagos", pagos.findTop50ByOrderByPagadoEnDesc().stream().map(SuscripcionService::vistaPago).toList());
+        return r;
+    }
+
+    // Con los gimnasios y pagos que le den: los reales o los de EjemploIngresosService.
+    Map<String, Object> vistaEquipo(List<Gym> gimnasios, Function<Gym, User> dueno, List<PagoSuscripcion> pagados,
+                                    PreciosSuscripcion precios, LocalDate hoy) {
         List<Map<String, Object>> lista = new ArrayList<>();
         Map<String, Integer> conteo = new LinkedHashMap<>();
         for (String s : List.of(AL_DIA, POR_VENCER, GRACIA, VENCIDA)) conteo.put(s, 0);
-        for (Gym g : gyms.findAll()) {
+        for (Gym g : gimnasios) {
             Map<String, Object> e = estado(g, precios, hoy);
             conteo.merge((String) e.get("estado"), 1, Integer::sum);
-            User d = g.getOwnerId() == null ? null : duenos.computeIfAbsent(g.getOwnerId(), id -> users.findById(id).orElse(null));
+            User d = dueno.apply(g);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", g.getId());
             m.put("nombre", g.getNombre());
@@ -303,11 +314,11 @@ public class SuscripcionService {
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("precios", vistaPrecios(precios));
         r.put("conteo", conteo);
-        r.putAll(cobrado());
+        r.putAll(cobrado(pagados, hoy));
         r.put("porRenovar", porRenovar);
         r.put("porCobrarAnual", redondear(porRenovar * precios.getAnual()));
         r.put("gimnasios", lista);
-        r.put("pagos", pagos.findTop50ByOrderByPagadoEnDesc().stream().map(SuscripcionService::vistaPago).toList());
+        r.put("pagos", pagados.stream().limit(50).map(SuscripcionService::vistaPago).toList());
         return r;
     }
 
@@ -315,9 +326,13 @@ public class SuscripcionService {
     // México). Lo usan Suscripciones y el Resumen del equipo, para que coincidan.
     public Map<String, Object> cobrado() {
         LocalDate hoy = Fechas.hoy();
-        Instant inicioAnio = LocalDate.of(hoy.getYear(), 1, 1).atStartOfDay(Fechas.ZONA_MX).toInstant();
+        return cobrado(pagos.findByPagadoEnGreaterThanEqual(inicioDelAnio(hoy)), hoy);
+    }
+
+    static Map<String, Object> cobrado(List<PagoSuscripcion> pagados, LocalDate hoy) {
+        Instant inicioAnio = inicioDelAnio(hoy);
         Instant inicioMes = hoy.withDayOfMonth(1).atStartOfDay(Fechas.ZONA_MX).toInstant();
-        List<PagoSuscripcion> delAnio = pagos.findByPagadoEnGreaterThanEqual(inicioAnio);
+        List<PagoSuscripcion> delAnio = pagados.stream().filter(p -> !p.getPagadoEn().isBefore(inicioAnio)).toList();
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("cobradoAnio", redondear(delAnio.stream().mapToDouble(PagoSuscripcion::getMonto).sum()));
         r.put("cobradoMes", redondear(delAnio.stream().filter(p -> !p.getPagadoEn().isBefore(inicioMes))
@@ -463,6 +478,10 @@ public class SuscripcionService {
         } catch (RuntimeException e) {
             return Fechas.hoy();
         }
+    }
+
+    private static Instant inicioDelAnio(LocalDate hoy) {
+        return LocalDate.of(hoy.getYear(), 1, 1).atStartOfDay(Fechas.ZONA_MX).toInstant();
     }
 
     static double redondear(double n) {
