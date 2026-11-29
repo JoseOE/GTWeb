@@ -147,6 +147,56 @@ ok(r.status === 409, 'una cortesía más corta que lo pagado se rechaza', r.body
 r = await api('POST', `/api/admin/suscripciones/${gymId}/cortesia`, { hasta: 'mañana' }, admin);
 ok(r.status === 400, 'una fecha que no es fecha se rechaza', r.body?.error);
 
+console.log('\n6. Vista de ejemplo: inventada, aparte de los datos reales y sin tocar la base');
+const rutaEjemplo = '/api/admin/suscripciones/ejemplo';
+r = await api('GET', rutaEjemplo, null, owner);
+ok(r.status === 403, 'un dueño no ve el ejemplo', r.status);
+r = await api('GET', rutaEjemplo);
+ok(r.status === 401, 'sin sesión tampoco', r.status);
+const enBase = async () => JSON.stringify([
+  await db.collection('gyms').find().sort({ _id: 1 }).toArray(),
+  await db.collection('pagos_suscripcion').find().sort({ _id: 1 }).toArray(),
+  await db.collection('configuracion').find().sort({ _id: 1 }).toArray()]);
+const baseAntes = await enBase();
+const realAntes = (await api('GET', '/api/admin/suscripciones', null, admin)).body;
+r = await api('GET', rutaEjemplo, null, admin);
+const ej = r.body;
+ok(r.status === 200 && ej.ejemplo === true && ej.gimnasios.length > 0
+  && [...ej.gimnasios.map(g => g.nombre), ...ej.pagos.map(p => p.gimnasio)].every(x => x.startsWith('Gimnasio de ejemplo ')),
+  'el equipo la ve y todos los gimnasios se llaman "Gimnasio de ejemplo"', r.body?.error || ej.gimnasios.length);
+const { meses, anios, total } = ej.resultado;
+const centavos = x => Math.round(x * 100);
+const suma = (lista, campo) => lista.reduce((t, x) => t + centavos(x[campo]), 0);
+const mesesEsperados = (Number(hoy.slice(0, 4)) - 2024) * 12 + Number(hoy.slice(5, 7)) - 11;
+ok(meses[0].periodo === '2024-12' && meses.at(-1).periodo === hoy.slice(0, 7) && meses.length === mesesEsperados,
+  'va de diciembre de 2024 al mes actual, sin saltarse meses', { meses: meses.length });
+// Diciembre de 2024, a mano: alta mensual el 3 (29 de 31 días), alta anual el 12
+// (20 de 366 días más todo 2025) y la primera renovación mensual el 27.
+const dic2024 = centavos(499 * 29 / 31) + centavos(4990 * 20 / 366 + 4990) + centavos(499);
+ok(centavos(meses[0].cobrado) === dic2024 && meses[0].pagos === 3, 'cobra con las reglas reales (diciembre de 2024, calculado aparte)', meses[0]);
+ok(['cobrado', 'iva', 'comisiones', 'infraestructura', 'ganancia', 'pagos', 'meses'].every(c =>
+  suma(meses, c) === centavos(total[c]) && suma(anios, c) === centavos(total[c])),
+  'los meses y los años suman lo mismo que el total', total);
+ok([...meses, ...anios, total].every(x =>
+  centavos(x.ganancia) === centavos(x.cobrado) - centavos(x.iva) - centavos(x.comisiones) - centavos(x.infraestructura)),
+  'ganancia = cobrado − IVA − comisiones − infraestructura');
+ok(Math.abs(total.iva - total.cobrado * 16 / 116) < 1 && Math.abs(total.comisiones - (total.cobrado * 0.036 + total.pagos * 3)) < 1
+  && total.infraestructura === 1500 * meses.length, 'los costos corresponden a los supuestos', ej.supuestos);
+ok(centavos(ej.cobradoMes) === centavos(meses.at(-1).cobrado) && centavos(ej.cobradoAnio) === centavos(anios.at(-1).cobrado)
+  && ej.pagosAnio === anios.at(-1).pagos && suma(ej.gimnasios, 'pagadoSuscripcion') === centavos(total.cobrado),
+  'las tarjetas, los gimnasios y la tabla dan lo mismo', { anio: ej.cobradoAnio, mes: ej.cobradoMes });
+ok(ej.pagos.every(p => p.pagadoEn <= new Date().toISOString()), 'ningún pago de ejemplo está en el futuro');
+ok(JSON.stringify((await api('GET', rutaEjemplo, null, admin)).body) === JSON.stringify(ej), 'al recargar salen las mismas cifras');
+const realDespues = (await api('GET', '/api/admin/suscripciones', null, admin)).body;
+ok(await enBase() === baseAntes && JSON.stringify(realDespues) === JSON.stringify(realAntes) && !JSON.stringify(realDespues).includes('de ejemplo'),
+  'la base y los ingresos reales no cambiaron', { real: realDespues.cobradoAnio });
+r = await api('GET', ruta, null, owner);
+ok(r.status === 200 && r.body.pagos.length === 2 && !JSON.stringify(r.body).includes('de ejemplo'), 'el dueño sigue viendo solo sus pagos', r.body.pagos?.length);
+await api('PUT', '/api/admin/suscripciones/precios', { anual: 9980, mensual: 998, diasGracia: 7 }, admin);
+r = await api('GET', rutaEjemplo, null, admin);
+ok(Math.abs(r.body.resultado.total.cobrado - total.cobrado * 2) < 5, 'si cambian los precios, cambia el ejemplo', r.body.resultado.total.cobrado);
+await api('PUT', '/api/admin/suscripciones/precios', { anual: 4990, mensual: 499, diasGracia: 7 }, admin);
+
 await mongo.close();
 console.log(fallos ? `\n${fallos} prueba(s) fallaron` : '\nTodo bien');
 if (fallos) process.exitCode = 1;
