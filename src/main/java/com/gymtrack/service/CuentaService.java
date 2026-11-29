@@ -187,10 +187,17 @@ public class CuentaService {
         }
 
         Emitido emitido = emitir(user, TokenCuenta.CAMBIAR_CORREO, VIGENCIA_CODIGO, nuevo);
-        boolean enviado = correoService.codigoCambioDeCorreo(user, nuevo, emitido.codigo(), VIGENCIA_CODIGO.toMinutes());
-        if (!enviado && correoService.estaConfigurado()) {
+        CorreoService.Envio envio = correoService.codigoCambioDeCorreo(user, nuevo, emitido.codigo(), VIGENCIA_CODIGO.toMinutes());
+        if (envio != CorreoService.Envio.ENVIADO && correoService.estaConfigurado()) {
             tokenRepository.deleteByUserIdAndTipo(user.getId(), TokenCuenta.CAMBIAR_CORREO);
-            throw new CuentaException(HttpStatus.SERVICE_UNAVAILABLE, "No pudimos enviar el código a ese correo. Revisa que esté bien escrito.");
+            throw switch (envio) {
+                case DIRECCION_RECHAZADA -> new CuentaException(HttpStatus.BAD_REQUEST,
+                        "No pudimos enviar el código a ese correo. Revisa que esté bien escrito.");
+                case CUENTA_DEMO -> new CuentaException(HttpStatus.BAD_REQUEST,
+                        "Las direcciones @" + CorreoService.DOMINIO_DEMO + " son de demostración y no reciben correos. Usa otra.");
+                default -> new CuentaException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "El servicio de correo no está disponible en este momento. Inténtalo más tarde.");
+            };
         }
     }
 

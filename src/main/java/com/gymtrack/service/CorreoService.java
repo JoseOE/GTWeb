@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
@@ -83,10 +84,12 @@ public class CorreoService {
                 "saludo", saludo(user), "fecha", ahora(), "enlace", enlace("recuperar.html")));
     }
 
-    public boolean codigoCambioDeCorreo(User user, String nuevoCorreo, String codigo, long minutos) {
+    // Aquí sí importa por qué no salió: solo si Brevo rechazó la dirección se
+    // le pide al usuario que la revise.
+    public Envio codigoCambioDeCorreo(User user, String nuevoCorreo, String codigo, long minutos) {
         if (!configurado()) log.warn("Correo sin configurar: el código para cambiar el correo de {} a {} es {}", user.getEmail(), nuevoCorreo, codigo);
-        return enviar(nuevoCorreo, "Tu código para confirmar tu correo: " + codigo, "cambio-correo-codigo", Map.of(
-                "saludo", saludo(user), "codigo", codigo, "minutos", minutos, "nuevo", nuevoCorreo));
+        return entregar(nuevoCorreo, "Tu código para confirmar tu correo: " + codigo, "cambio-correo-codigo", Map.of(
+                "saludo", saludo(user), "codigo", codigo, "minutos", minutos, "nuevo", nuevoCorreo), List.of());
     }
 
     // Va al correo ANTERIOR: si el cambio no lo hizo el dueño, así se entera.
@@ -164,6 +167,9 @@ public class CorreoService {
                         "monto", String.format(ES_MX, "$%,.2f", monto), "desde", fecha(desde), "hasta", fecha(hasta)));
     }
 
+    // Cómo terminó un envío. NO_ENVIADO: sin configurar, o falló el servicio de correo.
+    public enum Envio { ENVIADO, DIRECCION_RECHAZADA, CUENTA_DEMO, NO_ENVIADO }
+
     // Archivo adjunto: Brevo lo recibe en base64.
     public record Adjunto(String nombre, byte[] contenido) {}
 
@@ -176,14 +182,20 @@ public class CorreoService {
         return enviar(para, asunto, plantilla, variables, List.of());
     }
 
-    // Un correo que falla nunca tumba la operación que lo pidió: se avisa en la
-    // consola y quien llama decide qué decirle al usuario.
     boolean enviar(String para, String asunto, String plantilla, Map<String, Object> variables, List<Adjunto> adjuntos) {
+        return entregar(para, asunto, plantilla, variables, adjuntos) == Envio.ENVIADO;
+    }
+
+    // Un correo que falla nunca tumba la operación que lo pidió: se avisa en la
+    // consola y quien llama decide qué decirle al usuario. En la consola va el
+    // nombre de la plantilla y no el asunto, porque algunos asuntos llevan el
+    // código. Solo sin Brevo (en local) se escriben el asunto y el código.
+    private Envio entregar(String para, String asunto, String plantilla, Map<String, Object> variables, List<Adjunto> adjuntos) {
         // Las cuentas de demostración (@gymtrack.demo) no existen: mandarles correo
         // solo generaría rebotes que dañan la reputación del remitente en Brevo.
         if (esCuentaDemo(para)) {
-            log.info("Cuenta de demostración: no se envió \"{}\" a {}", asunto, para);
-            return false;
+            log.info("Cuenta de demostración: no se envió \"{}\" a {}", plantilla, para);
+            return Envio.CUENTA_DEMO;
         }
         if (!configurado()) {
             // La plantilla se arma de todos modos: así un error en ella aparece
@@ -192,11 +204,11 @@ public class CorreoService {
                 html(plantilla, variables);
             } catch (Exception e) {
                 log.error("La plantilla de correo \"{}\" tiene un error: {}", plantilla, e.getMessage());
-                return false;
+                return Envio.NO_ENVIADO;
             }
             log.warn("Correo sin configurar (falta BREVO_API_KEY o MAIL_USERNAME en el .env): no se envió \"{}\" a {}{}", asunto, para,
                     adjuntos.isEmpty() ? "" : " (" + adjuntos.size() + " adjunto(s))");
-            return false;
+            return Envio.NO_ENVIADO;
         }
         try {
             String html = html(plantilla, variables);
@@ -219,12 +231,36 @@ public class CorreoService {
                     .retrieve()
                     .toBodilessEntity();
 
-            log.info("Correo \"{}\" enviado a {}", asunto, para);
-            return true;
+            log.info("Correo \"{}\" enviado a {}", plantilla, para);
+            return Envio.ENVIADO;
         } catch (Exception e) {
-            log.warn("No se pudo enviar \"{}\" a {}: {}", asunto, para, e.getMessage());
+            log.warn("No se pudo enviar \"{}\" a {}: {}", plantilla, para, sinSecretos(e.getMessage(), variables));
+            return e instanceof RestClientResponseException respuesta && rechazoLaDireccion(respuesta)
+                    ? Envio.DIRECCION_RECHAZADA : Envio.NO_ENVIADO;
+        }
+    }
+
+    // Brevo contesta 400 {"code":"invalid_parameter","message":"email is not valid in to"}
+    // cuando no acepta al destinatario. El "code" solo no basta: usa el mismo
+    // para otros datos, como el remitente. Su documentación no lista los
+    // mensajes, así que cualquier otro cuenta como falla del servicio.
+    private static boolean rechazoLaDireccion(RestClientResponseException respuesta) {
+        if (respuesta.getStatusCode().value() != 400) return false;
+        try {
+            Map<?, ?> error = respuesta.getResponseBodyAs(Map.class);
+            return error != null && "invalid_parameter".equals(error.get("code"))
+                    && "email is not valid in to".equals(error.get("message"));
+        } catch (Exception noEsJson) {
             return false;
         }
+    }
+
+    // El motivo del error trae la respuesta de Brevo: si repitiera lo que se le
+    // mandó, el código y el token del enlace no llegan a la consola.
+    private static String sinSecretos(String motivo, Map<String, Object> variables) {
+        if (motivo == null) return null;
+        String limpio = motivo.replaceAll("token=[A-Za-z0-9_-]+", "token=***");
+        return variables.get("codigo") instanceof String codigo ? limpio.replace(codigo, "***") : limpio;
     }
 
     private String html(String plantilla, Map<String, Object> variables) {
