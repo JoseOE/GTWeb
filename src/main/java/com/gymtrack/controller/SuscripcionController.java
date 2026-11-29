@@ -5,6 +5,7 @@ import com.gymtrack.model.PreciosSuscripcion;
 import com.gymtrack.model.User;
 import com.gymtrack.service.AccesoService;
 import com.gymtrack.service.AdministradorService;
+import com.gymtrack.service.EjemploIngresosService;
 import com.gymtrack.service.SuscripcionService;
 import com.gymtrack.service.TiendaException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,6 +25,7 @@ import java.util.Map;
 //     POST /api/gyms/{gymId}/suscripcion/pagar           {plan, metodo: tarjeta|paypal, datos}
 //   Equipo de GymTrack (admin.html, pestaña Suscripciones):
 //     GET  /api/admin/suscripciones                      todos los gimnasios, cobrado y pagos
+//     GET  /api/admin/suscripciones/ejemplo              lo mismo con gimnasios inventados, y la ganancia estimada
 //     PUT  /api/admin/suscripciones/precios              {anual, mensual, diasGracia}
 //     POST /api/admin/suscripciones/{gymId}/cortesia     {hasta: "2027-01-31"}
 @RestController
@@ -32,11 +34,14 @@ public class SuscripcionController {
     private final SuscripcionService suscripciones;
     private final AccesoService acceso;
     private final AdministradorService admin;
+    private final EjemploIngresosService ejemplo;
 
-    public SuscripcionController(SuscripcionService suscripciones, AccesoService acceso, AdministradorService admin) {
+    public SuscripcionController(SuscripcionService suscripciones, AccesoService acceso, AdministradorService admin,
+                                 EjemploIngresosService ejemplo) {
         this.suscripciones = suscripciones;
         this.acceso = acceso;
         this.admin = admin;
+        this.ejemplo = ejemplo;
     }
 
     @GetMapping("/api/gyms/{gymId}/suscripcion")
@@ -79,6 +84,12 @@ public class SuscripcionController {
     public Map<String, Object> todas(@RequestHeader(value = AccesoService.ENCABEZADO, required = false) String userId) {
         exigirEquipo(userId);
         return suscripciones.vistaEquipo();
+    }
+
+    @GetMapping("/api/admin/suscripciones/ejemplo")
+    public Map<String, Object> ejemplo(@RequestHeader(value = AccesoService.ENCABEZADO, required = false) String userId) {
+        exigirEquipo(userId);
+        return ejemplo.vista();
     }
 
     @PutMapping("/api/admin/suscripciones/precios")

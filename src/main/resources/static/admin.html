@@ -87,11 +87,54 @@
                         <h2 class="fw-bold mb-1">Hola, <span class="text-primary" id="dash-user-name">…</span></h2>
                         <p class="text-body-secondary mb-0">Así va GymTrack en todos los gimnasios.</p>
                     </div>
-                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" id="actualizar-todo">
-                        <i class='bx bx-refresh'></i> Actualizar
-                    </button>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="ventas-periodos" role="radiogroup" aria-label="Qué datos de suscripciones se muestran">
+                            <input type="radio" class="btn-check" name="modo-resumen" id="modo-resumen-real" value="real" autocomplete="off" data-modo checked>
+                            <label class="btn btn-outline-secondary btn-sm rounded-pill px-3" for="modo-resumen-real">Datos reales</label>
+                            <input type="radio" class="btn-check" name="modo-resumen" id="modo-resumen-ejemplo" value="ejemplo" autocomplete="off" data-modo>
+                            <label class="btn btn-outline-secondary btn-sm rounded-pill px-3" for="modo-resumen-ejemplo">Ejemplo</label>
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" id="actualizar-todo">
+                            <i class='bx bx-refresh'></i> Actualizar
+                        </button>
+                    </div>
+                </div>
+                <div class="ejemplo-aviso mb-4 d-none" role="note" data-solo-ejemplo>
+                    <i class='bx bx-info-circle' aria-hidden="true"></i>
+                    <p class="mb-0"><strong>Vista de ejemplo, desde diciembre de 2024.</strong> Lo marcado como «Ejemplo» es inventado: no son ingresos de GymTrack ni se guarda en la base. Los miembros, las reseñas y las opiniones son reales.</p>
                 </div>
                 <div class="row g-3 mb-4" id="resumen-kpis"></div>
+
+                <!-- Solo en la vista de ejemplo: cuánto quedaría después de los costos. -->
+                <section class="dash-empty text-start p-0 overflow-hidden mb-4 d-none" aria-labelledby="ganancia-titulo" data-solo-ejemplo>
+                    <div class="p-4 border-bottom">
+                        <h4 class="fw-bold mb-0 fs-6 d-flex flex-wrap align-items-center gap-2" id="ganancia-titulo"><span><i class='bx bx-line-chart text-primary me-1'></i> Ingresos y ganancia estimada</span> <span class="ejemplo-chip">Ejemplo</span></h4>
+                        <small class="text-body-secondary" id="ganancia-periodo"></small>
+                    </div>
+                    <div class="p-4">
+                        <dl class="ganancia-cuenta mb-4" id="ganancia-cuenta"></dl>
+                        <h5 class="fs-6 fw-semibold mb-1">Cobrado por mes</h5>
+                        <p class="small text-body-secondary mb-3">Sube en diciembre y enero porque los planes anuales se renuevan juntos al cerrar el año.</p>
+                        <div id="ganancia-barras"></div>
+                    </div>
+                    <div class="table-responsive border-top">
+                        <table class="table dash-table ganancia-tabla mb-0" aria-label="Ganancia estimada de ejemplo por año">
+                            <thead id="ganancia-encabezado"></thead>
+                            <tbody id="ganancia-anios"></tbody>
+                            <tfoot id="ganancia-total"></tfoot>
+                        </table>
+                    </div>
+                    <details class="ganancia-meses border-top">
+                        <summary>Ver mes por mes</summary>
+                        <div class="table-responsive">
+                            <table class="table dash-table ganancia-tabla mb-0" aria-label="Ganancia estimada de ejemplo por mes">
+                                <thead id="ganancia-encabezado-meses"></thead>
+                                <tbody id="ganancia-meses"></tbody>
+                            </table>
+                        </div>
+                    </details>
+                    <p class="small text-body-secondary border-top p-4 mb-0" id="ganancia-supuestos"></p>
+                </section>
                 <div class="row g-4">
                     <div class="col-lg-6">
                         <section class="dash-empty text-start p-0 overflow-hidden h-100" aria-labelledby="resumen-malas-titulo">
@@ -109,7 +152,7 @@
                         <section class="dash-empty text-start p-0 overflow-hidden h-100" aria-labelledby="resumen-top-titulo">
                             <div class="p-4 border-bottom d-flex justify-content-between align-items-center gap-2">
                                 <div>
-                                    <h4 class="fw-bold mb-0 fs-6" id="resumen-top-titulo"><i class='bx bx-badge-check text-primary me-1'></i> Pagos de suscripción por gimnasio</h4>
+                                    <h4 class="fw-bold mb-0 fs-6" id="resumen-top-titulo"><i class='bx bx-badge-check text-primary me-1'></i> Pagos de suscripción por gimnasio <span class="ejemplo-chip d-none" data-solo-ejemplo>Ejemplo</span></h4>
                                     <small class="text-body-secondary">Lo que cada gimnasio le ha pagado a GymTrack.</small>
                                 </div>
                                 <button type="button" class="btn btn-link btn-sm text-decoration-none" data-goto="suscripciones">Ver suscripciones</button>
@@ -323,14 +366,26 @@
                         <h3 class="fw-bold mb-1"><i class='bx bx-badge-check text-primary me-1'></i> Suscripciones</h3>
                         <p class="text-body-secondary mb-0">Lo que cada gimnasio le paga a GymTrack: quién está al día, quién debe y cuánto se ha cobrado.</p>
                     </div>
-                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" id="suscripciones-actualizar">
-                        <i class='bx bx-refresh'></i> Actualizar
-                    </button>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="ventas-periodos" role="radiogroup" aria-label="Qué datos de suscripciones se muestran">
+                            <input type="radio" class="btn-check" name="modo-suscripciones" id="modo-suscripciones-real" value="real" autocomplete="off" data-modo checked>
+                            <label class="btn btn-outline-secondary btn-sm rounded-pill px-3" for="modo-suscripciones-real">Datos reales</label>
+                            <input type="radio" class="btn-check" name="modo-suscripciones" id="modo-suscripciones-ejemplo" value="ejemplo" autocomplete="off" data-modo>
+                            <label class="btn btn-outline-secondary btn-sm rounded-pill px-3" for="modo-suscripciones-ejemplo">Ejemplo</label>
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" id="suscripciones-actualizar">
+                            <i class='bx bx-refresh'></i> Actualizar
+                        </button>
+                    </div>
+                </div>
+                <div class="ejemplo-aviso mb-4 d-none" role="note" data-solo-ejemplo>
+                    <i class='bx bx-info-circle' aria-hidden="true"></i>
+                    <p class="mb-0"><strong>Vista de ejemplo, desde diciembre de 2024.</strong> Estos gimnasios y pagos son inventados y no se guardan en la base. Se calculan con los precios actuales. Para cambiar precios o dar cortesías, elige «Datos reales».</p>
                 </div>
                 <div class="row g-3 mb-4" id="suscripciones-kpis"></div>
 
                 <div class="row g-3 mb-4">
-                    <div class="col-lg-5">
+                    <div class="col-lg-5" data-solo-real>
                         <section class="dash-empty text-start p-4 h-100" aria-labelledby="precios-titulo">
                             <h4 class="fw-bold fs-6 mb-1" id="precios-titulo">Precios</h4>
                             <p class="small text-body-secondary mb-3">En pesos, con IVA incluido. Cambian lo que paga cada gimnasio desde su siguiente pago.</p>
@@ -354,9 +409,9 @@
                             </form>
                         </section>
                     </div>
-                    <div class="col-lg-7">
+                    <div class="col-lg">
                         <section class="dash-empty text-start p-0 h-100 overflow-hidden" aria-labelledby="suscripciones-pagos-titulo">
-                            <div class="p-4 pb-2"><h4 class="fw-bold fs-6 mb-0" id="suscripciones-pagos-titulo">Últimos pagos</h4></div>
+                            <div class="p-4 pb-2"><h4 class="fw-bold fs-6 mb-0" id="suscripciones-pagos-titulo">Últimos pagos <span class="ejemplo-chip d-none" data-solo-ejemplo>Ejemplo</span></h4></div>
                             <div id="suscripciones-pagos"></div>
                         </section>
                     </div>
@@ -365,7 +420,7 @@
                 <div class="dash-empty text-start p-0 overflow-hidden">
                     <div class="p-4 border-bottom d-flex flex-wrap gap-2 justify-content-between align-items-center">
                         <div>
-                            <h4 class="fw-bold mb-0 fs-6">Gimnasios</h4>
+                            <h4 class="fw-bold mb-0 fs-6">Gimnasios <span class="ejemplo-chip d-none" data-solo-ejemplo>Ejemplo</span></h4>
                             <small class="text-body-secondary d-block">Primero los que piden atención: vencidos, en días de gracia y por vencer.</small>
                         </div>
                         <div class="admin-buscar">
