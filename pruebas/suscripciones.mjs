@@ -115,6 +115,19 @@ r = await api('GET', '/api/admin/suscripciones', null, admin);
 const fila = r.body?.gimnasios?.find(g => g.id === gymId);
 ok(r.status === 200 && fila && fila.plan === 'mensual' && r.body.pagos.some(p => p.gymId === gymId) && r.body.cobradoAnio >= esperado.monto,
   'el equipo ve el gimnasio, su plan, sus pagos y lo cobrado', fila && { plan: fila.plan, estado: fila.estado });
+// Una venta pagada de la tienda es del gimnasio: no puede mover los ingresos de GymTrack.
+const suscripciones = r.body;
+const ventaAjena = 'venta-ajena-' + Date.now();
+await db.collection('pedidos').insertOne({ orderId: ventaAjena, gymId, canal: 'web', estado: 'pagado', total: 98765.43, partidas: [], creadoEn: new Date(), pagadoEn: new Date() });
+r = await api('GET', '/api/admin/resumen', null, admin);
+ok(r.status === 200 && r.body.cobradoAnio === suscripciones.cobradoAnio && r.body.cobradoMes === suscripciones.cobradoMes && r.body.pagosAnio === suscripciones.pagosAnio,
+  'el Resumen cuenta solo suscripciones, igual que su pestaña, aunque el gimnasio venda', { resumen: r.body?.cobradoAnio, suscripciones: suscripciones.cobradoAnio });
+r = await api('GET', '/api/admin/gimnasios', null, admin);
+const pagadoGym = Math.round(suscripciones.pagos.filter(p => p.gymId === gymId).reduce((s, p) => s + p.monto, 0) * 100) / 100;
+const delGym = r.body?.find(g => g.id === gymId);
+ok(delGym?.pagadoSuscripcion === pagadoGym && delGym.pagosSuscripcion === 2 && delGym.planSuscripcion === 'mensual' && delGym.suscripcion === fila.estado,
+  'Gimnasios muestra lo que pagó a GymTrack, no lo que vendió', delGym && { pagado: delGym.pagadoSuscripcion, pagos: delGym.pagosSuscripcion });
+await db.collection('pedidos').deleteOne({ orderId: ventaAjena });
 r = await api('GET', '/api/admin/suscripciones', null, owner);
 ok(r.status === 403, 'un dueño no ve las suscripciones de todos', r.status);
 r = await api('PUT', '/api/admin/suscripciones/precios', { anual: 0, mensual: 499, diasGracia: 7 }, admin);

@@ -81,12 +81,16 @@ ok(r.status >= 400 && r.status < 500, 'el administrador no puede crear gimnasios
 
 console.log('\n3. Lo que ve');
 r = await api('GET', '/api/admin/resumen', null, admin.token);
-ok(r.status === 200 && r.body.gimnasios >= 1 && r.body.duenos >= 1 && r.body.miembros >= 1 && typeof r.body.ventasTotal === 'number'
+ok(r.status === 200 && r.body.gimnasios >= 1 && r.body.duenos >= 1 && r.body.miembros >= 1 && typeof r.body.cobradoAnio === 'number' && typeof r.body.cobradoMes === 'number'
   && r.body.resenas && 'malas' in r.body.resenas && r.body.opiniones && 'buenas' in r.body.opiniones,
-  'resumen: gimnasios, dueños, miembros, ventas y reseñas', r.body);
+  'resumen: gimnasios, dueños, miembros, ingresos por suscripciones y reseñas', r.body);
+const deVentas = o => Object.keys(o || {}).filter(k => /venta|pedido/i.test(k));
+ok(r.status === 200 && deVentas(r.body).length === 0, 'el resumen no trae las ventas de los gimnasios', deVentas(r.body));
 r = await api('GET', '/api/admin/gimnasios', null, admin.token);
 const g = (r.body || []).find(x => x.id === gymId);
 ok(r.status === 200 && g && g.dueno?.email === a.correo && g.miembros === 1 && g.creado, 'gimnasios: con su dueño, sus miembros y su fecha de alta', g);
+ok(g && g.suscripcion && g.pagadoSuscripcion === 0 && g.pagosSuscripcion === 0 && r.body.every(x => deVentas(x).length === 0),
+  'cada gimnasio trae su suscripción y nunca sus ventas', g && { suscripcion: g.suscripcion, pagado: g.pagadoSuscripcion });
 r = await api('GET', '/api/admin/usuarios', null, admin.token);
 const cuentas = r.body || [];
 ok(r.status === 200 && cuentas.some(u => u.email === a.correo && u.rol === 'owner') && cuentas.some(u => u.email === correoM && u.rol === 'member' && u.gimnasio === 'Gym Admin ' + sufijo),
