@@ -359,6 +359,7 @@ El equipo de GymTrack entra en `login.html` con la cuenta de administrador y lle
 
 - **Resumen:** gimnasios, dueños, miembros, lo cobrado por suscripciones (este año y este mes), las suscripciones al día, las reseñas buenas y malas, las malas más recientes y lo que cada gimnasio le ha pagado a GymTrack.
 - **Gimnasios:** cada uno con su dueño, sus miembros, su suscripción (estado, plan y lo pagado) y sus calificaciones.
+- **Datos reales o Ejemplo:** Resumen y Suscripciones tienen un selector. **Ejemplo** muestra cómo irían los ingresos desde diciembre de 2024, por mes y por año, y la ganancia estimada. Sus gimnasios y pagos son inventados y llevan la etiqueta «Ejemplo». Se calculan al momento con los precios actuales y las reglas reales de cobro (`EjemploIngresosService`), sin leer ni guardar pagos en la base. Al abrir otra pestaña del navegador se ven los datos reales.
 - **Las ventas de cada gimnasio no aparecen.** Son ingresos del gimnasio, no de GymTrack: solo las ve su dueño, y `/api/admin` no las consulta ni las envía.
 - **Cuentas:** dueños, miembros y administradores, con su gimnasio, su alta y su último acceso. Nunca contraseñas.
 - **Reseñas y opiniones:** todas, buenas (4–5★), regulares (3★), malas (1–2★) y ocultas, con quién las escribió y su correo. Se filtran por tipo, calificación, estado, gimnasio y texto. **Ocultar** saca una reseña del promedio del producto, o una opinión del carrusel de la portada; su autor la sigue viendo. **Volver a mostrar** la regresa.
@@ -411,8 +412,11 @@ Cada gimnasio paga a GymTrack por usar la plataforma (panel, tienda, app de sus 
 | POST | `/api/gyms/{gymId}/suscripcion/paypal/orden` | `{plan, returnUrl, cancelUrl}` → página de PayPal |
 | POST | `/api/gyms/{gymId}/suscripcion/pagar` | `{plan, metodo: tarjeta|paypal, datos}`: cobra y extiende la suscripción |
 | GET | `/api/admin/suscripciones` | Todos los gimnasios, lo cobrado y los últimos pagos (equipo) |
+| GET | `/api/admin/suscripciones/ejemplo` | Lo mismo con gimnasios inventados, más la ganancia estimada por mes y por año (equipo) |
 | PUT | `/api/admin/suscripciones/precios` | `{anual, mensual, diasGracia}` |
 | POST | `/api/admin/suscripciones/{gymId}/cortesia` | `{hasta: "2027-01-31"}` |
+
+**Ganancia estimada del ejemplo:** lo cobrado, menos el IVA incluido en los precios (16%), la comisión de tarjeta nacional de [Stripe México](https://stripe.com/mx/pricing) (3.6% + $3 por pago, sin su IVA) y $1,500 al mes de infraestructura, una cifra aproximada. No descuenta sueldos, publicidad ni impuestos sobre la renta. Los supuestos están en `EjemploIngresosService` y el panel los muestra.
 
 Prueba de punta a punta: `pruebas/suscripciones.mjs`.
 
