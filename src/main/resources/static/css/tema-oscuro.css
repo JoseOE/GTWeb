@@ -143,6 +143,8 @@ html.tema-cambiando *::after {
 [data-bs-theme="dark"] .suscripcion-aviso.es-gracia { background: rgba(244, 81, 36, .12); border-color: rgba(255, 140, 102, .45); color: #ffb199; }
 [data-bs-theme="dark"] .suscripcion-aviso.es-vencida { background: #2a1a14; border-color: rgba(255, 140, 102, .5); color: #f4f2eb; }
 [data-bs-theme="dark"] .suscripcion-aviso.es-por-vencer .btn-outline-dark { color: #f3c97a; border-color: #f3c97a; }
+[data-bs-theme="dark"] .ejemplo-chip,
+[data-bs-theme="dark"] .ejemplo-aviso { background: #2d2517; border-color: #a0781c; color: #f3c97a; }
 [data-bs-theme="dark"] .suscripcion-chip.es-al-dia,
 [data-bs-theme="dark"] .suscripcion-ahorro { background: rgba(46, 139, 87, .16); color: #8fd6a8; }
 [data-bs-theme="dark"] .suscripcion-chip.es-por-vencer { background: rgba(242, 165, 65, .14); color: #f3c97a; }
