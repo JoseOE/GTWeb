@@ -63,6 +63,22 @@ function alternarVisibilidad(boton, input) {
     });
 }
 
+// Un correo seguido de una contraseña le parece un inicio de sesión al
+// navegador, y al cargar la página lo rellena con una cuenta guardada (podía
+// ser la de otra persona) aunque el campo diga autocomplete="off". Los campos
+// con data-sin-relleno llegan con readonly en el HTML, que el navegador no
+// rellena, y cada uno se libera al tocarlo o al llegar con Tab. El botón de
+// enviar los libera todos: con readonly, "required" no se revisa.
+function sinRellenoAlCargar(form) {
+    const campos = form.querySelectorAll('[data-sin-relleno]');
+    const liberar = campo => { campo.readOnly = false; };
+    campos.forEach(campo => {
+        campo.addEventListener('pointerdown', () => liberar(campo));
+        campo.addEventListener('focus', () => liberar(campo));
+    });
+    form.querySelector('[type="submit"]').addEventListener('click', () => campos.forEach(liberar));
+}
+
 function botonCargando(btn, cargando, texto) {
     if (cargando) {
         btn.dataset.original = btn.innerHTML;

@@ -53,10 +53,11 @@
                         <h3 class="fw-bold fs-5 mb-1"><i class='bx bx-lock-alt text-primary'></i> Cambiar contraseña</h3>
                         <p class="text-body-secondary small">Te avisaremos por correo cuando cambie.</p>
                         <form id="form-contrasena">
+                            <input type="email" data-correo-cuenta autocomplete="username" readonly hidden tabindex="-1" aria-hidden="true">
                             <div class="mb-3">
                                 <label for="pw-actual" class="form-label fw-semibold small">Contraseña actual</label>
                                 <div class="input-group">
-                                    <input type="password" class="form-control border-end-0" id="pw-actual" autocomplete="current-password" required>
+                                    <input type="password" class="form-control border-end-0" id="pw-actual" autocomplete="current-password" readonly data-sin-relleno required>
                                     <button class="input-group-text bg-body-tertiary border-start-0 btn" type="button" id="toggle-actual" aria-label="Mostrar u ocultar contraseña"><i class='bx bx-hide text-body-secondary'></i></button>
                                 </div>
                             </div>
@@ -85,13 +86,14 @@
                         <p class="text-body-secondary small">Te mandaremos un código al correo nuevo para confirmar que es tuyo.</p>
 
                         <form id="form-correo">
+                            <input type="email" data-correo-cuenta autocomplete="username" readonly hidden tabindex="-1" aria-hidden="true">
                             <div class="mb-3">
                                 <label for="correo-nuevo" class="form-label fw-semibold small">Correo nuevo</label>
-                                <input type="email" class="form-control" id="correo-nuevo" autocomplete="email" placeholder="ejemplo@correo.com" required>
+                                <input type="email" class="form-control" id="correo-nuevo" autocomplete="off" readonly data-sin-relleno placeholder="ejemplo@correo.com" required>
                             </div>
                             <div class="mb-3">
                                 <label for="correo-pw" class="form-label fw-semibold small">Tu contraseña</label>
-                                <input type="password" class="form-control" id="correo-pw" autocomplete="current-password" required>
+                                <input type="password" class="form-control" id="correo-pw" autocomplete="current-password" readonly data-sin-relleno required>
                             </div>
                             <div id="alerta-correo" class="alert d-none" role="alert"></div>
                             <button type="submit" class="btn btn-primary w-100 rounded-pill fw-bold" id="btn-correo">Enviar código</button>
@@ -144,6 +146,9 @@
         function pintarCuenta(cuenta) {
             document.getElementById('cuenta-nombre').textContent = cuenta.nombre || '';
             document.getElementById('cuenta-email').textContent = cuenta.email ? '· ' + cuenta.email : '';
+            // De quién es la contraseña que se escribe aquí, para el gestor del navegador.
+            // defaultValue: así no se borra con form.reset().
+            document.querySelectorAll('[data-correo-cuenta]').forEach(c => { c.defaultValue = cuenta.email || ''; });
             const badge = document.getElementById('cuenta-verificado');
             if (cuenta.emailVerificado === true) {
                 badge.className = 'badge rounded-pill ms-1 text-bg-success';
@@ -159,6 +164,9 @@
                 .then(pintarCuenta)
                 .catch(status => { if (status === 404) window.location.href = 'login.html'; });
         }
+
+        sinRellenoAlCargar(document.getElementById('form-contrasena'));
+        sinRellenoAlCargar(document.getElementById('form-correo'));
 
         /* ─── Cambiar contraseña ─── */
         const formPw = document.getElementById('form-contrasena');
