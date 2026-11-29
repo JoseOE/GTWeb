@@ -297,24 +297,32 @@ public class SuscripcionService {
             return c != 0 ? c : ((LocalDate) a.get("hasta")).compareTo((LocalDate) b.get("hasta"));
         });
 
-        Instant inicioAnio = LocalDate.of(hoy.getYear(), 1, 1).atStartOfDay(Fechas.ZONA_MX).toInstant();
-        Instant inicioMes = hoy.withDayOfMonth(1).atStartOfDay(Fechas.ZONA_MX).toInstant();
-        List<PagoSuscripcion> delAnio = pagos.findByPagadoEnGreaterThanEqual(inicioAnio);
-        double anio = delAnio.stream().mapToDouble(PagoSuscripcion::getMonto).sum();
-        double mes = delAnio.stream().filter(p -> !p.getPagadoEn().isBefore(inicioMes)).mapToDouble(PagoSuscripcion::getMonto).sum();
         // Lo que falta por cobrar: renovar al año siguiente a los que vencen este año.
         long porRenovar = lista.stream().filter(m -> !((LocalDate) m.get("hasta")).isAfter(LocalDate.of(hoy.getYear(), 12, 31))).count();
 
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("precios", vistaPrecios(precios));
         r.put("conteo", conteo);
-        r.put("cobradoAnio", redondear(anio));
-        r.put("cobradoMes", redondear(mes));
-        r.put("pagosAnio", delAnio.size());
+        r.putAll(cobrado());
         r.put("porRenovar", porRenovar);
         r.put("porCobrarAnual", redondear(porRenovar * precios.getAnual()));
         r.put("gimnasios", lista);
         r.put("pagos", pagos.findTop50ByOrderByPagadoEnDesc().stream().map(SuscripcionService::vistaPago).toList());
+        return r;
+    }
+
+    // Lo que ha cobrado GymTrack por suscripciones, este año y este mes (hora de
+    // México). Lo usan Suscripciones y el Resumen del equipo, para que coincidan.
+    public Map<String, Object> cobrado() {
+        LocalDate hoy = Fechas.hoy();
+        Instant inicioAnio = LocalDate.of(hoy.getYear(), 1, 1).atStartOfDay(Fechas.ZONA_MX).toInstant();
+        Instant inicioMes = hoy.withDayOfMonth(1).atStartOfDay(Fechas.ZONA_MX).toInstant();
+        List<PagoSuscripcion> delAnio = pagos.findByPagadoEnGreaterThanEqual(inicioAnio);
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("cobradoAnio", redondear(delAnio.stream().mapToDouble(PagoSuscripcion::getMonto).sum()));
+        r.put("cobradoMes", redondear(delAnio.stream().filter(p -> !p.getPagadoEn().isBefore(inicioMes))
+                .mapToDouble(PagoSuscripcion::getMonto).sum()));
+        r.put("pagosAnio", delAnio.size());
         return r;
     }
 

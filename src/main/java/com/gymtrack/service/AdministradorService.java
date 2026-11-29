@@ -3,7 +3,8 @@ package com.gymtrack.service;
 import com.gymtrack.model.EventoSeguridad;
 import com.gymtrack.model.Gym;
 import com.gymtrack.model.Opinion;
-import com.gymtrack.model.Pedido;
+import com.gymtrack.model.PagoSuscripcion;
+import com.gymtrack.model.PreciosSuscripcion;
 import com.gymtrack.model.Producto;
 import com.gymtrack.model.Resena;
 import com.gymtrack.model.User;
@@ -12,6 +13,7 @@ import com.gymtrack.repository.OpinionRepository;
 import com.gymtrack.repository.ProductoRepository;
 import com.gymtrack.repository.ResenaRepository;
 import com.gymtrack.repository.UserRepository;
+import com.gymtrack.util.Fechas;
 import com.gymtrack.util.PasswordUtil;
 import org.bson.Document;
 import org.bson.types.ObjectId;
@@ -30,6 +32,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -40,8 +43,12 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 // Panel de administración del equipo de GymTrack: ve todos los gimnasios, las
-// cuentas, las ventas, las reseñas (buenas y malas, ocultas incluidas) y la
-// bitácora de toda la plataforma, y puede ocultar una reseña u opinión.
+// cuentas, las reseñas (buenas y malas, ocultas incluidas) y la bitácora de
+// toda la plataforma, y puede ocultar una reseña u opinión.
+//
+// El único dinero que ve es el de GymTrack: lo que cada gimnasio paga por su
+// suscripción. Las ventas de cada tienda son del gimnasio: solo las ve su
+// dueño, y aquí no se consultan ni se envían.
 //
 // La cuenta no se registra en la página: se crea (o se pone al día) al arrancar
 // con ADMIN_EMAIL y ADMIN_PASSWORD. Así la contraseña vive solo en el .env y en
@@ -66,13 +73,15 @@ public class AdministradorService implements ApplicationRunner {
     private final ResenaRepository resenas;
     private final OpinionRepository opiniones;
     private final ProductoRepository productos;
+    private final SuscripcionService suscripciones;
     private final MongoTemplate mongo;
     private final String email;
     private final String password;
     private final String nombre;
 
     public AdministradorService(UserRepository users, GymRepository gyms, ResenaRepository resenas,
-                                OpinionRepository opiniones, ProductoRepository productos, MongoTemplate mongo,
+                                OpinionRepository opiniones, ProductoRepository productos,
+                                SuscripcionService suscripciones, MongoTemplate mongo,
                                 @Value("${admin.email:}") String email,
                                 @Value("${admin.password:}") String password,
                                 @Value("${admin.nombre:Equipo GymTrack}") String nombre) {
@@ -81,6 +90,7 @@ public class AdministradorService implements ApplicationRunner {
         this.resenas = resenas;
         this.opiniones = opiniones;
         this.productos = productos;
+        this.suscripciones = suscripciones;
         this.mongo = mongo;
         this.email = email == null ? "" : email.trim().toLowerCase();
         this.password = password == null ? "" : password;
@@ -139,12 +149,7 @@ public class AdministradorService implements ApplicationRunner {
         v.put("miembros", contar(User.class, Criteria.where("role").is("member")));
         v.put("cuentasNuevas30", contar(User.class, Criteria.where("_id").gte(new ObjectId(java.util.Date.from(hace30)))));
 
-        Document ventas = suma(Criteria.where("estado").is(Pedido.ESTADO_PAGADO));
-        Document ventas30 = suma(Criteria.where("estado").is(Pedido.ESTADO_PAGADO).and("pagadoEn").gte(hace30));
-        v.put("pedidosPagados", ventas.get("pedidos", 0));
-        v.put("ventasTotal", redondear(ventas.get("total")));
-        v.put("ventas30", redondear(ventas30.get("total")));
-        v.put("pedidos30", ventas30.get("pedidos", 0));
+        v.putAll(suscripciones.cobrado());
 
         v.put("resenas", calificacion(Resena.class, "estrellas"));
         v.put("opiniones", calificacion(Opinion.class, "estrellas"));
@@ -154,7 +159,9 @@ public class AdministradorService implements ApplicationRunner {
     // ═══════════════════════════ GIMNASIOS ═══════════════════════════
 
     public List<Map<String, Object>> gimnasios() {
-        Map<String, Document> ventas = porGimnasio(Pedido.class, Criteria.where("estado").is(Pedido.ESTADO_PAGADO), "total");
+        Map<String, Document> pagos = porGimnasio(PagoSuscripcion.class, null, "monto");
+        PreciosSuscripcion precios = suscripciones.precios();
+        LocalDate hoy = Fechas.hoy();
         Map<String, Document> miembros = porGimnasio(User.class, Criteria.where("role").is("member"), null);
         Map<String, Document> resenasGym = porGimnasio(Resena.class, null, "estrellas");
         Map<String, Document> opinionesGym = porGimnasio(Opinion.class, null, "estrellas");
@@ -174,13 +181,18 @@ public class AdministradorService implements ApplicationRunner {
             User d = duenos.get(g.getOwnerId());
             v.put("dueno", d == null ? null : Map.of("nombre", texto(d.getNombre()), "email", texto(d.getEmail())));
             v.put("miembros", cuenta(miembros.get(g.getId())));
-            Document vt = ventas.get(g.getId());
-            v.put("pedidosPagados", cuenta(vt));
-            v.put("ventas", vt == null ? 0.0 : redondear(vt.get("suma")));
+            // Lo que este gimnasio le ha pagado a GymTrack, desde el primer pago.
+            Document pagado = pagos.get(g.getId());
+            v.put("pagosSuscripcion", cuenta(pagado));
+            v.put("pagadoSuscripcion", pagado == null ? 0.0 : redondear(pagado.get("suma")));
+            Map<String, Object> suscripcion = suscripciones.estado(g, precios, hoy);
+            v.put("suscripcion", suscripcion.get("estado"));
+            v.put("planSuscripcion", suscripcion.get("plan"));
             v.put("resenas", promedio(resenasGym.get(g.getId())));
             v.put("opiniones", promedio(opinionesGym.get(g.getId())));
             return v;
-        }).sorted(Comparator.comparing((Map<String, Object> m) -> (Double) m.get("ventas")).reversed()).toList();
+        }).sorted(Comparator.comparing((Map<String, Object> m) -> (Double) m.get("pagadoSuscripcion")).reversed()
+                .thenComparing(m -> texto((String) m.get("nombre")), String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
     // ═══════════════════════════ CUENTAS ═══════════════════════════
@@ -313,13 +325,6 @@ public class AdministradorService implements ApplicationRunner {
 
     private long contar(Class<?> tipo, Criteria criterio) {
         return mongo.count(Query.query(criterio), tipo);
-    }
-
-    private Document suma(Criteria criterio) {
-        List<Document> r = mongo.aggregate(Aggregation.newAggregation(
-                Aggregation.match(criterio),
-                Aggregation.group().count().as("pedidos").sum("total").as("total")), Pedido.class, Document.class).getMappedResults();
-        return r.isEmpty() ? new Document() : r.get(0);
     }
 
     // {promedio, total, malas (1-2★), regulares (3★), buenas (4-5★)}

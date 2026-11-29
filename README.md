@@ -357,8 +357,9 @@ Cómo se aplica la norma NMX-I-27001-NYCE-2015 (ISO 27001) a todo esto: [docs/is
 
 El equipo de GymTrack entra en `login.html` con la cuenta de administrador y llega a `admin.html`. Ve toda la plataforma:
 
-- **Resumen:** gimnasios, dueños, miembros, ventas, reseñas buenas y malas, las malas más recientes y los gimnasios que más venden.
-- **Gimnasios:** cada uno con su dueño, sus miembros, sus ventas y sus calificaciones.
+- **Resumen:** gimnasios, dueños, miembros, lo cobrado por suscripciones (este año y este mes), las suscripciones al día, las reseñas buenas y malas, las malas más recientes y lo que cada gimnasio le ha pagado a GymTrack.
+- **Gimnasios:** cada uno con su dueño, sus miembros, su suscripción (estado, plan y lo pagado) y sus calificaciones.
+- **Las ventas de cada gimnasio no aparecen.** Son ingresos del gimnasio, no de GymTrack: solo las ve su dueño, y `/api/admin` no las consulta ni las envía.
 - **Cuentas:** dueños, miembros y administradores, con su gimnasio, su alta y su último acceso. Nunca contraseñas.
 - **Reseñas y opiniones:** todas, buenas (4–5★), regulares (3★), malas (1–2★) y ocultas, con quién las escribió y su correo. Se filtran por tipo, calificación, estado, gimnasio y texto. **Ocultar** saca una reseña del promedio del producto, o una opinión del carrusel de la portada; su autor la sigue viendo. **Volver a mostrar** la regresa.
 - **Bitácora:** la de todos los gimnasios.
@@ -376,8 +377,8 @@ El equipo de GymTrack entra en `login.html` con la cuenta de administrador y lle
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| GET | `/api/admin/resumen` | Totales de la plataforma |
-| GET | `/api/admin/gimnasios` | Gimnasios con dueño, miembros, ventas y calificaciones |
+| GET | `/api/admin/resumen` | Totales de la plataforma y lo cobrado por suscripciones |
+| GET | `/api/admin/gimnasios` | Gimnasios con dueño, miembros, suscripción y calificaciones |
 | GET | `/api/admin/usuarios` | Todas las cuentas, sin contraseñas |
 | GET | `/api/admin/resenas` | Reseñas de productos y opiniones de gimnasios, ocultas incluidas |
 | POST | `/api/admin/resenas/{id}/visibilidad` | `{oculta: true|false}` |

@@ -185,14 +185,17 @@
     function pintarResumen() {
         const r = datos.resumen;
         const malasTotal = r.resenas.malas + r.opiniones.malas;
+        const cubiertos = datos.gimnasios.filter(g => g.suscripcion === 'AL_DIA' || g.suscripcion === 'POR_VENCER');
+        const alDia = cubiertos.length;
+        const cortesias = cubiertos.filter(g => g.planSuscripcion === 'cortesia').length;
         document.getElementById('resumen-kpis').innerHTML = [
             { valor: numero.format(r.gimnasios), texto: 'Gimnasios', nota: numero.format(r.duenos) + ' dueños', icono: 'bx-store-alt', color: 'icon-brand' },
             { valor: numero.format(r.miembros), texto: 'Miembros', nota: numero.format(r.cuentasNuevas30) + ' cuentas nuevas en 30 días', icono: 'bx-group', color: 'icon-info' },
-            { valor: moneda.format(r.ventasTotal), texto: 'Ventas totales', nota: moneda.format(r.ventas30) + ' en 30 días (' + numero.format(r.pedidos30) + ' pedidos)', icono: 'bx-line-chart', color: 'icon-success' },
+            { valor: moneda.format(r.cobradoAnio), texto: 'Ingresos por suscripciones', nota: 'Este año · ' + moneda.format(r.cobradoMes) + ' este mes', icono: 'bx-line-chart', color: 'icon-success' },
             { valor: numero.format(malasTotal), texto: 'Reseñas malas', nota: 'De ' + numero.format(r.resenas.total + r.opiniones.total) + ' reseñas y opiniones', icono: 'bx-error', color: malasTotal ? 'icon-danger' : 'icon-success' },
             { valor: r.resenas.total ? r.resenas.promedio.toFixed(1) + '★' : '—', texto: 'Productos', nota: numero.format(r.resenas.total) + ' reseñas', icono: 'bx-package', color: 'icon-warning' },
             { valor: r.opiniones.total ? r.opiniones.promedio.toFixed(1) + '★' : '—', texto: 'Gimnasios', nota: numero.format(r.opiniones.total) + ' opiniones', icono: 'bx-star', color: 'icon-warning' },
-            { valor: numero.format(r.pedidosPagados), texto: 'Pedidos pagados', nota: 'Tienda, app y mostrador', icono: 'bx-receipt', color: 'icon-success' },
+            { valor: numero.format(alDia), texto: 'Suscripciones al día', nota: numero.format(cortesias) + ' con cortesía', icono: 'bx-badge-check', color: 'icon-success' },
             { valor: numero.format(r.resenas.buenas + r.opiniones.buenas), texto: 'Reseñas buenas', nota: 'De 4 y 5 estrellas', icono: 'bx-like', color: 'icon-success' }
         ].map(tile).join('');
 
@@ -211,19 +214,20 @@
                 </li>`).join('') + '</ul>'
             : '<div class="text-center text-body-secondary py-5 px-4"><i class="bx bx-happy fs-1 d-block mb-2 opacity-50"></i>No hay reseñas malas. 🎉</div>';
 
-        const top = datos.gimnasios.slice(0, 5);
-        const maximo = Math.max(1, ...top.map(g => g.ventas));
+        // Ya vienen ordenados por lo que han pagado; los que no han pagado no salen.
+        const top = datos.gimnasios.filter(g => g.pagadoSuscripcion > 0).slice(0, 5);
+        const maximo = Math.max(1, ...top.map(g => g.pagadoSuscripcion));
         document.getElementById('resumen-top').innerHTML = top.length
             ? '<ul class="list-unstyled mb-0">' + top.map((g, i) => `
                 <li class="admin-fila">
                     <div class="d-flex justify-content-between align-items-baseline gap-2 mb-1">
                         <span class="fw-semibold text-truncate">${i + 1}. ${escapeHtml(g.nombre)}</span>
-                        <span class="fw-semibold text-nowrap">${moneda.format(g.ventas)}</span>
+                        <span class="fw-semibold text-nowrap">${moneda.format(g.pagadoSuscripcion)}</span>
                     </div>
-                    <div class="progress admin-barra" role="presentation"><div class="progress-bar" style="width:${Math.round(g.ventas * 100 / maximo)}%"></div></div>
-                    <small class="text-body-secondary">${numero.format(g.pedidosPagados)} pedidos · ${numero.format(g.miembros)} miembros</small>
+                    <div class="progress admin-barra" role="presentation"><div class="progress-bar" style="width:${Math.round(g.pagadoSuscripcion * 100 / maximo)}%"></div></div>
+                    <small class="text-body-secondary">${contar(g.pagosSuscripcion, 'pago', 'pagos', 0)} · ${PLANES_SUSCRIPCION[g.planSuscripcion] || 'Sin plan'}</small>
                 </li>`).join('') + '</ul>'
-            : vacio('Todavía no hay gimnasios.', 'bx-store-alt');
+            : '<div class="text-center text-body-secondary py-5 px-4"><i class="bx bx-badge-check fs-1 d-block mb-2 opacity-50"></i>Todavía ningún gimnasio ha pagado su suscripción.</div>';
     }
 
     function pintarInsigniaMalas() {
@@ -263,7 +267,8 @@
                 </td>
                 <td>${g.dueno ? escapeHtml(g.dueno.nombre) + '<div class="small text-body-secondary">' + escapeHtml(g.dueno.email) + '</div>' : '<span class="text-body-secondary">Sin dueño</span>'}</td>
                 <td class="text-end">${numero.format(g.miembros)}</td>
-                <td class="text-end text-nowrap">${moneda.format(g.ventas)}<div class="small text-body-secondary">${numero.format(g.pedidosPagados)} pedidos</div></td>
+                <td class="text-nowrap"><span class="suscripcion-chip ${ESTADOS_SUSCRIPCION[g.suscripcion].clase}">${ESTADOS_SUSCRIPCION[g.suscripcion].texto}</span>
+                    <div class="small text-body-secondary mt-1">${PLANES_SUSCRIPCION[g.planSuscripcion] || 'Sin plan'} · ${g.pagosSuscripcion ? moneda.format(g.pagadoSuscripcion) + ' pagados' : 'sin pagos'}</div></td>
                 <td>${calificacion(g.opiniones)}</td>
                 <td class="pe-4">${calificacion(g.resenas)}</td>
             </tr>`).join('') : vacio('Ningún gimnasio coincide con la búsqueda.', 'bx-search', 6);
@@ -534,6 +539,8 @@
     function cargarSuscripciones(forzar) {
         const tbody = document.getElementById('suscripciones-tbody');
         if (!forzar && datos.suscripciones) return pintarSuscripciones();
+        // Al cambiar precios o dar cortesía, el Resumen y Gimnasios se vuelven a pedir al abrirlos.
+        if (forzar) { datos.resumen = null; datos.gimnasios = null; }
         cargando(tbody, 'Cargando las suscripciones…', 5);
         api('/api/admin/suscripciones')
             .then(s => { datos.suscripciones = s; pintarSuscripciones(); llenarPrecios(); })

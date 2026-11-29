@@ -24,15 +24,17 @@ public class AdminController {
         this.acceso = acceso;
     }
 
-    // GET → {gimnasios, duenos, miembros, cuentasNuevas30, pedidosPagados, ventasTotal,
-    //        ventas30, pedidos30, resenas: {total, promedio, buenas, regulares, malas}, opiniones: {…}}
+    // GET → {gimnasios, duenos, miembros, cuentasNuevas30, cobradoAnio, cobradoMes, pagosAnio,
+    //        resenas: {total, promedio, buenas, regulares, malas}, opiniones: {…}}
+    // Lo cobrado es por suscripciones a GymTrack; las ventas de los gimnasios no se incluyen.
     @GetMapping("/resumen")
     public Map<String, Object> resumen(@RequestHeader(value = AccesoService.ENCABEZADO, required = false) String userId) {
         exigir(userId);
         return admin.resumen();
     }
 
-    // GET → [{id, nombre, foto, dueno: {nombre, email}, miembros, pedidosPagados, ventas,
+    // GET → [{id, nombre, foto, dueno: {nombre, email}, miembros, pagosSuscripcion,
+    //         pagadoSuscripcion, suscripcion, planSuscripcion,
     //         resenas: {total, promedio}, opiniones: {total, promedio}, enDirectorio, creado}]
     @GetMapping("/gimnasios")
     public List<Map<String, Object>> gimnasios(@RequestHeader(value = AccesoService.ENCABEZADO, required = false) String userId) {
