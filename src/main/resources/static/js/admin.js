@@ -15,7 +15,7 @@
     const POR_PAGINA = 50;
     const moneda = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
     const numero = new Intl.NumberFormat('es-MX');
-    const datos = { resumen: null, gimnasios: null, usuarios: null, resenas: null, bitacora: null, suscripciones: null };
+    const datos = { resumen: null, gimnasios: null, usuarios: null, resenas: null, bitacora: null, suscripciones: null, ejemplo: null };
     const visibles = { cuentas: POR_PAGINA, resenas: POR_PAGINA, bitacora: POR_PAGINA };
 
     // ═══════════════════════════ AYUDANTES ═══════════════════════════
@@ -95,7 +95,7 @@
         return `
             <div class="col-6 col-xl-3">
                 <div class="kpi-tile h-100${t.color === 'icon-danger' && String(t.valor) !== '0' ? ' es-alerta' : ''}">
-                    <div class="kpi-cabeza"><span class="kpi-titulo">${t.texto}</span><i class="bx ${t.icono}" aria-hidden="true"></i></div>
+                    <div class="kpi-cabeza"><span class="kpi-titulo">${t.texto}</span>${t.ejemplo ? '<span class="ejemplo-chip">Ejemplo</span>' : '<i class="bx ' + t.icono + '" aria-hidden="true"></i>'}</div>
                     <div class="kpi-value">${t.valor}</div>
                     <small class="kpi-detalle">${t.nota || ''}</small>
                 </div>
@@ -154,18 +154,45 @@
         mostrar(destino.dataset.goto);
     });
 
+    // ═══════════════════════════ DATOS REALES O EJEMPLO ═══════════════════════════
+
+    // El ejemplo lo inventa el servidor (EjemploIngresosService) y no se guarda
+    // en la base. Se recuerda solo en esta pestaña del navegador: al abrir otra
+    // siempre salen los datos reales.
+    const CLAVE_EJEMPLO = 'adminVistaEjemplo';
+    let modoEjemplo = false;
+    try { modoEjemplo = sessionStorage.getItem(CLAVE_EJEMPLO) === '1'; } catch { /* sin almacenamiento: datos reales */ }
+
+    function pedirEjemplo() {
+        if (!modoEjemplo || datos.ejemplo) return Promise.resolve(datos.ejemplo);
+        return api('/api/admin/suscripciones/ejemplo').then(e => { datos.ejemplo = e; return e; });
+    }
+
+    function aplicarModo() {
+        document.querySelectorAll('[data-solo-ejemplo]').forEach(el => el.classList.toggle('d-none', !modoEjemplo));
+        document.querySelectorAll('[data-solo-real]').forEach(el => el.classList.toggle('d-none', modoEjemplo));
+        document.querySelectorAll('[data-modo]').forEach(r => { r.checked = r.value === (modoEjemplo ? 'ejemplo' : 'real'); });
+    }
+
+    document.querySelectorAll('[data-modo]').forEach(r => r.addEventListener('change', () => {
+        modoEjemplo = r.value === 'ejemplo';
+        try { sessionStorage.setItem(CLAVE_EJEMPLO, modoEjemplo ? '1' : '0'); } catch { /* sin almacenamiento */ }
+        aplicarModo();
+        CARGAS[document.querySelector('.dash-panel.active').dataset.panel]();
+    }));
+
     // ═══════════════════════════ RESUMEN ═══════════════════════════
 
     function cargarResumen(forzar) {
         const kpis = document.getElementById('resumen-kpis');
         const malas = document.getElementById('resumen-malas');
         const top = document.getElementById('resumen-top');
-        if (!forzar && datos.resumen && datos.resenas && datos.gimnasios) return pintarResumen();
+        if (!forzar && datos.resumen && datos.resenas && datos.gimnasios && (!modoEjemplo || datos.ejemplo)) return pintarResumen();
         kpis.innerHTML = '<div class="col-12" id="resumen-estado"></div>';
         cargando(document.getElementById('resumen-estado'), 'Cargando la plataforma…');
         cargando(malas, 'Cargando…');
         cargando(top, 'Cargando…');
-        Promise.all([api('/api/admin/resumen'), api('/api/admin/resenas'), api('/api/admin/gimnasios')])
+        Promise.all([api('/api/admin/resumen'), api('/api/admin/resenas'), api('/api/admin/gimnasios'), pedirEjemplo()])
             .then(([r, resenas, gimnasios]) => {
                 datos.resumen = r;
                 datos.resenas = resenas;
@@ -183,19 +210,25 @@
     }
 
     function pintarResumen() {
+        // Se cambió a Ejemplo mientras cargaba: lo pinta la carga que ya lo pidió.
+        if (modoEjemplo && !datos.ejemplo) return;
         const r = datos.resumen;
+        const ej = modoEjemplo ? datos.ejemplo : null;
         const malasTotal = r.resenas.malas + r.opiniones.malas;
         const cubiertos = datos.gimnasios.filter(g => g.suscripcion === 'AL_DIA' || g.suscripcion === 'POR_VENCER');
-        const alDia = cubiertos.length;
+        const alDia = ej ? ej.conteo.AL_DIA + ej.conteo.POR_VENCER : cubiertos.length;
         const cortesias = cubiertos.filter(g => g.planSuscripcion === 'cortesia').length;
+        const ingresos = ej || r;
         document.getElementById('resumen-kpis').innerHTML = [
-            { valor: numero.format(r.gimnasios), texto: 'Gimnasios', nota: numero.format(r.duenos) + ' dueños', icono: 'bx-store-alt', color: 'icon-brand' },
+            ej
+                ? { valor: numero.format(ej.gimnasios.length), texto: 'Gimnasios', nota: 'Se han suscrito desde dic 2024', color: 'icon-brand', ejemplo: true }
+                : { valor: numero.format(r.gimnasios), texto: 'Gimnasios', nota: numero.format(r.duenos) + ' dueños', icono: 'bx-store-alt', color: 'icon-brand' },
             { valor: numero.format(r.miembros), texto: 'Miembros', nota: numero.format(r.cuentasNuevas30) + ' cuentas nuevas en 30 días', icono: 'bx-group', color: 'icon-info' },
-            { valor: moneda.format(r.cobradoAnio), texto: 'Ingresos por suscripciones', nota: 'Este año · ' + moneda.format(r.cobradoMes) + ' este mes', icono: 'bx-line-chart', color: 'icon-success' },
+            { valor: moneda.format(ingresos.cobradoAnio), texto: 'Ingresos por suscripciones', nota: 'Este año · ' + moneda.format(ingresos.cobradoMes) + ' este mes', icono: 'bx-line-chart', color: 'icon-success', ejemplo: !!ej },
             { valor: numero.format(malasTotal), texto: 'Reseñas malas', nota: 'De ' + numero.format(r.resenas.total + r.opiniones.total) + ' reseñas y opiniones', icono: 'bx-error', color: malasTotal ? 'icon-danger' : 'icon-success' },
             { valor: r.resenas.total ? r.resenas.promedio.toFixed(1) + '★' : '—', texto: 'Productos', nota: numero.format(r.resenas.total) + ' reseñas', icono: 'bx-package', color: 'icon-warning' },
             { valor: r.opiniones.total ? r.opiniones.promedio.toFixed(1) + '★' : '—', texto: 'Gimnasios', nota: numero.format(r.opiniones.total) + ' opiniones', icono: 'bx-star', color: 'icon-warning' },
-            { valor: numero.format(alDia), texto: 'Suscripciones al día', nota: numero.format(cortesias) + ' con cortesía', icono: 'bx-badge-check', color: 'icon-success' },
+            { valor: numero.format(alDia), texto: 'Suscripciones al día', nota: ej ? contar(ej.conteo.GRACIA + ej.conteo.VENCIDA, 'vencida', 'vencidas', 0) : numero.format(cortesias) + ' con cortesía', icono: 'bx-badge-check', color: 'icon-success', ejemplo: !!ej },
             { valor: numero.format(r.resenas.buenas + r.opiniones.buenas), texto: 'Reseñas buenas', nota: 'De 4 y 5 estrellas', icono: 'bx-like', color: 'icon-success' }
         ].map(tile).join('');
 
@@ -215,7 +248,10 @@
             : '<div class="text-center text-body-secondary py-5 px-4"><i class="bx bx-happy fs-1 d-block mb-2 opacity-50"></i>No hay reseñas malas. 🎉</div>';
 
         // Ya vienen ordenados por lo que han pagado; los que no han pagado no salen.
-        const top = datos.gimnasios.filter(g => g.pagadoSuscripcion > 0).slice(0, 5);
+        const conPagos = ej
+            ? [...ej.gimnasios].sort((a, b) => b.pagadoSuscripcion - a.pagadoSuscripcion).map(g => ({ ...g, planSuscripcion: g.plan }))
+            : datos.gimnasios;
+        const top = conPagos.filter(g => g.pagadoSuscripcion > 0).slice(0, 5);
         const maximo = Math.max(1, ...top.map(g => g.pagadoSuscripcion));
         document.getElementById('resumen-top').innerHTML = top.length
             ? '<ul class="list-unstyled mb-0">' + top.map((g, i) => `
@@ -228,6 +264,80 @@
                     <small class="text-body-secondary">${contar(g.pagosSuscripcion, 'pago', 'pagos', 0)} · ${PLANES_SUSCRIPCION[g.planSuscripcion] || 'Sin plan'}</small>
                 </li>`).join('') + '</ul>'
             : '<div class="text-center text-body-secondary py-5 px-4"><i class="bx bx-badge-check fs-1 d-block mb-2 opacity-50"></i>Todavía ningún gimnasio ha pagado su suscripción.</div>';
+        if (ej) pintarGanancia(ej);
+    }
+
+    // ─── Ganancia estimada (solo en la vista de ejemplo) ───
+
+    function mesTexto(periodo, formato) {
+        return new Date(periodo + '-01T12:00:00Z').toLocaleDateString('es-MX', { ...formato, timeZone: 'UTC' });
+    }
+
+    function pintarGanancia(ej) {
+        const { meses, anios, total } = ej.resultado;
+        const s = ej.supuestos;
+        const enCurso = meses.length - 1;
+        const mesAnio = p => mesTexto(p, { month: 'short', year: 'numeric' });
+        document.getElementById('ganancia-periodo').textContent =
+            'De ' + mesAnio(meses[0].periodo) + ' al ' + fechaIso(ej.hoy) + ', con los precios actuales en todo el periodo.';
+
+        // La cuenta completa: lo cobrado menos cada costo.
+        const resta = n => (n ? '−' : '') + moneda.format(n);
+        const renglon = (texto, valor, clase) => `<div class="${clase || ''}"><dt>${texto}</dt><dd>${valor}</dd></div>`;
+        document.getElementById('ganancia-cuenta').innerHTML =
+            renglon('Cobrado', moneda.format(total.cobrado))
+            + renglon('IVA', resta(total.iva))
+            + renglon('Comisiones', resta(total.comisiones))
+            + renglon('Infraestructura', resta(total.infraestructura))
+            + renglon('Ganancia estimada', moneda.format(total.ganancia), 'es-total');
+
+        // Una barra por mes, con el mes en curso en tinta; abajo, el año de cada grupo.
+        const mayor = Math.max(1, ...meses.map(m => m.cobrado));
+        const lectura = (m, i) => mesTexto(m.periodo, { month: 'long', year: 'numeric' }) + (i === enCurso ? ' (en curso)' : '')
+            + ' · ' + moneda.format(m.cobrado) + ' · ' + contar(m.pagos, 'pago', 'pagos', 0);
+        const mejor = meses.reduce((a, m, i) => (m.cobrado > meses[a].cobrado ? i : a), 0);
+        const reposo = 'Mejor mes: ' + lectura(meses[mejor], mejor);
+        const caja = document.getElementById('ganancia-barras');
+        caja.innerHTML = '<ol class="resumen-barras ganancia-barras">' + meses.map((m, i) => `
+            <li class="${i === enCurso ? 'es-hoy' : ''}${m.cobrado ? '' : ' sin-venta'}" tabindex="0" data-texto="${escapeHtml(lectura(m, i))}" style="--alto:${(m.cobrado / mayor * 100).toFixed(1)}%;--orden:${i}">
+                <span class="resumen-barra" aria-hidden="true"></span>
+                <span class="resumen-barra-dia" aria-hidden="true">${mesTexto(m.periodo, { month: 'short' })[0].toUpperCase()}</span>
+                <span class="visually-hidden">${escapeHtml(lectura(m, i))}</span>
+            </li>`).join('') + '</ol>'
+            + '<div class="ganancia-ejes" style="--meses:' + meses.length + '" aria-hidden="true">' + anios.map(a =>
+                `<span class="${a.meses < 3 ? 'es-corto' : ''}" style="grid-column:span ${a.meses}">${a.periodo}</span>`).join('') + '</div>'
+            + '<p class="resumen-barras-lectura small mb-0" id="ganancia-lectura">' + escapeHtml(reposo) + '</p>';
+        const texto = document.getElementById('ganancia-lectura');
+        const lista = caja.querySelector('.resumen-barras');
+        const leer = e => { const li = e.target.closest('li'); if (li) texto.textContent = li.dataset.texto; };
+        lista.addEventListener('mouseover', leer);
+        lista.addEventListener('focusin', leer);
+        lista.addEventListener('mouseleave', () => { texto.textContent = reposo; });
+        lista.addEventListener('focusout', () => { texto.textContent = reposo; });
+
+        // Las mismas cifras en tabla.
+        const encabezado = periodo => `<tr><th scope="col" class="ps-4">${periodo}</th><th scope="col">Cobrado</th><th scope="col">IVA</th><th scope="col">Comisiones</th><th scope="col">Infraestructura</th><th scope="col" class="pe-4">Ganancia</th></tr>`;
+        const fila = (titulo, c) => `<tr><th scope="row" class="ps-4">${titulo}</th>`
+            + [moneda.format(c.cobrado), resta(c.iva), resta(c.comisiones), resta(c.infraestructura)].map(v => `<td>${v}</td>`).join('')
+            + `<td class="pe-4 fw-bold">${c.ganancia < 0 ? resta(-c.ganancia) : moneda.format(c.ganancia)}</td></tr>`;
+        const rango = (a, i) => {
+            const delAnio = meses.filter(m => m.periodo.startsWith(a.periodo));
+            const corto = p => mesTexto(p, { month: 'short' });
+            if (delAnio.length === 12 && i < anios.length - 1) return a.periodo;
+            const de = corto(delAnio[0].periodo);
+            const hasta = corto(delAnio[delAnio.length - 1].periodo);
+            return a.periodo + ' <span class="fw-normal text-body-secondary">(' + (de === hasta ? 'solo ' + de : de + '–' + hasta) + ')</span>';
+        };
+        document.getElementById('ganancia-encabezado').innerHTML = encabezado('Año');
+        document.getElementById('ganancia-anios').innerHTML = anios.map((a, i) => fila(rango(a, i), a)).join('');
+        document.getElementById('ganancia-total').innerHTML = fila('Total', total);
+        document.getElementById('ganancia-encabezado-meses').innerHTML = encabezado('Mes');
+        document.getElementById('ganancia-meses').innerHTML = meses.map((m, i) => fila(mesAnio(m.periodo) + (i === enCurso ? ' (en curso)' : ''), m)).join('');
+
+        document.getElementById('ganancia-supuestos').textContent =
+            'Supuestos: los precios incluyen ' + s.ivaPorcentaje + '% de IVA, que no es ganancia. Comisión de ' + s.comisionPorcentaje + '% + '
+            + moneda.format(s.comisionFija) + ' por pago (tarjeta nacional en Stripe, sin su IVA). Infraestructura aproximada de ' + moneda.format(s.infraestructuraMes)
+            + ' al mes: servidor, base de datos y correo. El mes en curso la incluye completa. No descuenta sueldos, publicidad ni impuestos sobre la renta.';
     }
 
     function pintarInsigniaMalas() {
@@ -538,28 +648,32 @@
 
     function cargarSuscripciones(forzar) {
         const tbody = document.getElementById('suscripciones-tbody');
-        if (!forzar && datos.suscripciones) return pintarSuscripciones();
+        if (!forzar && datos.suscripciones && (!modoEjemplo || datos.ejemplo)) return pintarSuscripciones();
         // Al cambiar precios o dar cortesía, el Resumen y Gimnasios se vuelven a pedir al abrirlos.
-        if (forzar) { datos.resumen = null; datos.gimnasios = null; }
+        if (forzar) { datos.resumen = null; datos.gimnasios = null; datos.ejemplo = null; }
         cargando(tbody, 'Cargando las suscripciones…', 5);
-        api('/api/admin/suscripciones')
-            .then(s => { datos.suscripciones = s; pintarSuscripciones(); llenarPrecios(); })
+        Promise.all([api('/api/admin/suscripciones'), pedirEjemplo()])
+            .then(([s]) => { datos.suscripciones = s; pintarSuscripciones(); llenarPrecios(); })
             .catch(err => error(tbody, err.message, () => cargarSuscripciones(true), 5));
     }
 
     function pintarSuscripciones() {
-        const s = datos.suscripciones;
+        if (modoEjemplo && !datos.ejemplo) return;
+        // La insignia del menú siempre cuenta los gimnasios reales.
+        const reales = datos.suscripciones.conteo.GRACIA + datos.suscripciones.conteo.VENCIDA;
+        const marca = document.getElementById('suscripciones-nav-vencidas');
+        marca.textContent = reales;
+        marca.classList.toggle('d-none', !reales);
+
+        const s = modoEjemplo ? datos.ejemplo : datos.suscripciones;
         const c = s.conteo;
         const pendientes = c.GRACIA + c.VENCIDA;
-        const marca = document.getElementById('suscripciones-nav-vencidas');
-        marca.textContent = pendientes;
-        marca.classList.toggle('d-none', !pendientes);
         document.getElementById('suscripciones-kpis').innerHTML = [
             { valor: moneda.format(s.cobradoAnio), texto: 'Cobrado este año', nota: numero.format(s.pagosAnio) + ' pagos · ' + moneda.format(s.cobradoMes) + ' este mes', icono: 'bx-line-chart', color: 'icon-success' },
             { valor: numero.format(c.AL_DIA + c.POR_VENCER), texto: 'Al día', nota: numero.format(c.POR_VENCER) + ' vencen en 30 días o menos', icono: 'bx-check-circle', color: 'icon-success' },
             { valor: numero.format(pendientes), texto: 'Deben su suscripción', nota: numero.format(c.GRACIA) + ' en gracia · ' + numero.format(c.VENCIDA) + ' en solo lectura', icono: 'bx-error', color: pendientes ? 'icon-danger' : 'icon-success' },
             { valor: moneda.format(s.porCobrarAnual), texto: 'Por renovar el año siguiente', nota: numero.format(s.porRenovar) + ' gimnasios × ' + moneda.format(s.precios.anual), icono: 'bx-calendar', color: 'icon-brand' }
-        ].map(tile).join('');
+        ].map(t => tile({ ...t, ejemplo: modoEjemplo })).join('');
 
         const pagos = s.pagos || [];
         document.getElementById('suscripciones-pagos').innerHTML = pagos.length
@@ -585,12 +699,12 @@
             <tr>
                 <td class="ps-4 admin-celda-principal">
                     <div class="fw-semibold">${escapeHtml(g.nombre || 'Sin nombre')}</div>
-                    <div class="small text-body-secondary">${g.dueno ? escapeHtml(g.dueno.nombre) + ' · ' + escapeHtml(g.dueno.email) : 'Sin dueño'}</div>
+                    <div class="small text-body-secondary">${modoEjemplo ? contar(g.pagosSuscripcion, 'pago', 'pagos', 0) + ' · ' + moneda.format(g.pagadoSuscripcion) : g.dueno ? escapeHtml(g.dueno.nombre) + ' · ' + escapeHtml(g.dueno.email) : 'Sin dueño'}</div>
                 </td>
                 <td><span class="suscripcion-chip ${e.clase}">${e.texto}</span></td>
                 <td>${PLANES_SUSCRIPCION[g.plan] || '<span class="text-body-secondary">Sin plan</span>'}</td>
                 <td class="text-nowrap">${fechaIso(g.hasta)}<div class="small text-body-secondary">${cuando}</div></td>
-                <td class="pe-4 text-end"><button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-cortesia="${escapeHtml(g.id)}">Dar cortesía</button></td>
+                <td class="pe-4 text-end">${modoEjemplo ? '<span class="text-body-secondary">—</span>' : `<button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-cortesia="${escapeHtml(g.id)}">Dar cortesía</button>`}</td>
             </tr>`;
         }).join('') : vacio('Ningún gimnasio coincide con la búsqueda.', 'bx-search', 5);
     }
@@ -669,5 +783,6 @@
         cargarResumen(true);
     });
 
+    aplicarModo();
     cargarResumen();
 })();
