@@ -2,12 +2,15 @@
 // Yael, Eduardo y Edwin. Se crean como en demo-datos.mjs: el dueño los da de
 // alta por la API, se les pone la contraseña de demostración y un pago del
 // plan mensual con fecha de hoy, así que entran con la membresía al corriente.
-// Si un socio ya existe, se deja como está.
+// Si un socio ya existe, se deja como está, aunque haya cambiado su correo: se
+// buscan por id (socios-maximus.mjs). Primero se revisan los cinco; si una
+// cuenta no es la esperada, no se crea ninguna.
 //
 //   DEMO_API=https://gtweb.onrender.com node pruebas/socios-rfid.mjs --produccion
 // Usa DEMO_MONGODB_URI y DEMO_PASSWORD del .env, igual que demo-datos.mjs.
 import fs from 'node:fs';
 import { MongoClient } from 'mongodb';
+import { SOCIOS, buscarSocio } from './socios-maximus.mjs';
 
 function leerEnv() {
   try {
@@ -32,13 +35,6 @@ if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(API) && !process.argv.i
 }
 
 const DUENO = 'dueno.maximus@gymtrack.demo';
-const SOCIOS = [
-  { nombre: 'Chema',   email: 'chema.maximus@gymtrack.demo' },
-  { nombre: 'Valeria', email: 'valeria.maximus@gymtrack.demo' },
-  { nombre: 'Yael',    email: 'yael.maximus@gymtrack.demo' },
-  { nombre: 'Eduardo', email: 'eduardo.maximus@gymtrack.demo' },
-  { nombre: 'Edwin',   email: 'edwin.maximus@gymtrack.demo' },
-];
 
 async function api(metodo, ruta, cuerpo, token) {
   const r = await fetch(API + ruta, {
@@ -67,21 +63,25 @@ try {
   console.log(`${gym.nombre} (${gymId})`);
 
   const hoy = new Date().toISOString().slice(0, 10);
-  for (const s of SOCIOS) {
-    if (await users.findOne({ email: s.email })) {
-      console.log(`  ${s.nombre}: ya existe`);
-      continue;
-    }
-    const m = await api('POST', `/api/gyms/${gymId}/members`, { nombre: s.nombre, email: s.email }, t);
-    await users.updateOne({ email: s.email }, { $set: { password: duenoDb.password, contrasenaTemporal: false,
+  const faltan = [];
+  for (const s of Object.values(SOCIOS)) {
+    if (await buscarSocio(users, s)) console.log(`  ${s.nombre}: ya existe`);
+    else faltan.push(s);
+  }
+  for (const s of faltan) {
+    const m = await api('POST', `/api/gyms/${gymId}/members`, { nombre: s.nombre, email: s.emailDemo }, t);
+    await users.updateOne({ email: s.emailDemo }, { $set: { password: duenoDb.password, contrasenaTemporal: false,
       emailVerificado: true, privacidadVersion: '1', privacidadAceptadaEn: new Date() } });
     if (mensual) {
       await api('POST', `/api/gyms/${gymId}/members/${m.id}/payments`, { monto: mensual.precioDesde ?? mensual.variantes?.[0]?.precio ?? gym.cuotaMensual,
         metodo: 'Efectivo', fechaPago: hoy, planId: mensual.id, nota: 'Socio para probar el lector RFID' }, t);
     }
-    console.log(`  ${s.nombre}: creado (${s.email})`);
+    console.log(`  ${s.nombre}: creado (${s.emailDemo})`);
   }
-  console.log('\nContraseña: la de DEMO_PASSWORD en el .env.');
+  if (faltan.length) console.log('\nContraseña de los creados: la de DEMO_PASSWORD en el .env.');
+} catch (e) {
+  console.error('No se completó:', e.message);
+  process.exitCode = 1;
 } finally {
   await cliente.close();
 }

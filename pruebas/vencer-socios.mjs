@@ -6,11 +6,13 @@
 //
 //   node pruebas/vencer-socios.mjs                   → solo muestra cómo están
 //   node pruebas/vencer-socios.mjs --vencer          → los deja vencidos
-// Usa DEMO_MONGODB_URI del .env, igual que demo-datos.mjs.
+// Usa DEMO_MONGODB_URI del .env, igual que demo-datos.mjs. Los socios se buscan
+// por id (socios-maximus.mjs), aunque hayan cambiado su correo.
 import fs from 'node:fs';
 import { MongoClient } from 'mongodb';
+import { SOCIOS, buscarSocio } from './socios-maximus.mjs';
 
-const SOCIOS = ['edwin.maximus@gymtrack.demo', 'eduardo.maximus@gymtrack.demo', 'yael.maximus@gymtrack.demo', 'valeria.maximus@gymtrack.demo'];
+const A_VENCER = [SOCIOS.edwin, SOCIOS.eduardo, SOCIOS.yael, SOCIOS.valeria];
 // Venció hace unos días.
 const DIAS_VENCIDA = 4;
 
@@ -29,28 +31,39 @@ if (!MONGO) {
   process.exit(2);
 }
 
-const cliente = await MongoClient.connect(MONGO);
-const users = cliente.db().collection('users');
-const mostrar = async () => {
-  for (const email of SOCIOS) {
-    const u = await users.findOne({ email });
-    if (!u) { console.log(`  ${email}: no existe`); continue; }
-    const fecha = u.fechaProximoPago instanceof Date ? u.fechaProximoPago.toISOString() : u.fechaProximoPago;
-    console.log(`  ${u.nombre.padEnd(22)} estado=${u.membershipStatus} activa=${u.membershipActive} proximoPago=${fecha}`);
-  }
-};
+const cliente = new MongoClient(MONGO);
+try {
+  await cliente.connect();
+  const users = cliente.db().collection('users');
+  // Muestra cómo están y devuelve los ids de las cuentas que encontró.
+  const mostrar = async () => {
+    const ids = [];
+    for (const s of A_VENCER) {
+      const u = await buscarSocio(users, s);
+      if (!u) { console.log(`  ${s.nombre}: no existe`); continue; }
+      ids.push(u._id);
+      const fecha = u.fechaProximoPago instanceof Date ? u.fechaProximoPago.toISOString() : u.fechaProximoPago;
+      console.log(`  ${s.nombre.padEnd(22)} estado=${u.membershipStatus} activa=${u.membershipActive} proximoPago=${fecha}`);
+    }
+    return ids;
+  };
 
-console.log('Antes:');
-await mostrar();
-if (process.argv.includes('--vencer')) {
-  const hoy = new Date();
-  // Fecha sin hora, como guarda Spring un LocalDate (medianoche UTC).
-  const vencio = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUTCDate() - DIAS_VENCIDA));
-  const r = await users.updateMany({ email: { $in: SOCIOS }, role: 'member' },
-    // membershipActive en true: pagar no lo cambia, y en false el socio
-    // seguiría sin poder entrar aunque renueve.
-    { $set: { fechaProximoPago: vencio, membershipStatus: 'inactive', membershipActive: true } });
-  console.log(`\nVencidos: ${r.modifiedCount} de ${SOCIOS.length}. Después:`);
-  await mostrar();
+  console.log('Antes:');
+  const ids = await mostrar();
+  if (process.argv.includes('--vencer')) {
+    const hoy = new Date();
+    // Fecha sin hora, como guarda Spring un LocalDate (medianoche UTC).
+    const vencio = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUTCDate() - DIAS_VENCIDA));
+    const r = await users.updateMany({ _id: { $in: ids }, role: 'member' },
+      // membershipActive en true: pagar no lo cambia, y en false el socio
+      // seguiría sin poder entrar aunque renueve.
+      { $set: { fechaProximoPago: vencio, membershipStatus: 'inactive', membershipActive: true } });
+    console.log(`\nVencidos: ${r.modifiedCount} de ${A_VENCER.length}. Después:`);
+    await mostrar();
+  }
+} catch (e) {
+  console.error('No se completó:', e.message);
+  process.exitCode = 1;
+} finally {
+  await cliente.close();
 }
-await cliente.close();

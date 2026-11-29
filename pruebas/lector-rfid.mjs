@@ -2,9 +2,11 @@
 //
 //   node pruebas/lector-rfid.mjs preparar   crea el lector "Puerta principal" (si no
 //       hay llave guardada) y liga los tags que ya leímos: la tarjeta a Chema, el
-//       sticker 1 a Valeria y el sticker 2 a Eduardo. La llave del lector se
-//       guarda en LECTOR_LLAVE del .env y en el secrets.h de lector_wifi (fuera
-//       de git), junto con la IP de esta PC; no se imprime.
+//       sticker 1 a Yael y el sticker 2 a Valeria. Si un tag ya está ligado, lo
+//       deja con quien lo tiene. Los socios se buscan por id
+//       (socios-maximus.mjs). La llave del lector se guarda en LECTOR_LLAVE
+//       del .env y en el secrets.h de lector_wifi (fuera de git), junto con
+//       la IP de esta PC; no se imprime.
 //   node pruebas/lector-rfid.mjs probar     se hace pasar por la LILYGO:
 //       entrada, pase repetido, salida, tag desconocido, y el dueño
 //       abriendo desde el panel mientras el lector espera el comando.
@@ -14,6 +16,7 @@
 // DEMO_API (por defecto http://localhost:8080) y DEMO_PASSWORD salen del .env.
 import fs from 'node:fs';
 import os from 'node:os';
+import { SOCIOS, buscarEnMiembros } from './socios-maximus.mjs';
 
 const RUTA_ENV = new URL('../.env', import.meta.url);
 const RUTAS_SECRETS = ['lector_wifi'].map(d => new URL(`../hardware/acceso-rfid/${d}/secrets.h`, import.meta.url));
@@ -37,9 +40,9 @@ if (!['preparar', 'probar', 'limpiar'].includes(accion) || !env.DEMO_PASSWORD) {
 
 const DUENO = 'dueno.maximus@gymtrack.demo';
 const TAGS = [
-  { epc: 'E2004712C1A060265132010B', socio: 'chema.maximus@gymtrack.demo',   que: 'Tarjeta' },
-  { epc: 'E28069150000502D9DF80D65', socio: 'valeria.maximus@gymtrack.demo', que: 'Sticker 1' },
-  { epc: 'E2827802000000000DFFC5F9', socio: 'eduardo.maximus@gymtrack.demo', que: 'Sticker 2' },
+  { epc: 'E2004712C1A060265132010B', socio: SOCIOS.chema,   que: 'Tarjeta' },
+  { epc: 'E28069150000502D9DF80D65', socio: SOCIOS.yael,    que: 'Sticker 1' },
+  { epc: 'E2827802000000000DFFC5F9', socio: SOCIOS.valeria, que: 'Sticker 2' },
 ];
 
 async function pedir(metodo, ruta, { cuerpo, token, llave, binario } = {}) {
@@ -114,11 +117,14 @@ async function preparar() {
     const enSecrets = guardarLlave(lector.llave);
     console.log(`Lector "${lector.nombre}" creado; su llave quedó en .env (LECTOR_LLAVE)${enSecrets ? ' y en el secrets.h de la LILYGO' : ''}.`);
   }
-  const { socios } = exigir(await pedir('GET', `/api/gyms/${gymId}/acceso`, { token }), 'resumen');
+  const { socios, tarjetas } = exigir(await pedir('GET', `/api/gyms/${gymId}/acceso`, { token }), 'resumen');
   const miembros = exigir(await pedir('GET', `/api/gyms/${gymId}/members`, { token }), 'miembros');
   for (const t of TAGS) {
-    const m = miembros.find(x => x.email === t.socio);
-    if (!m) { console.log(`  ${t.que}: no encontré a ${t.socio} (corre socios-rfid.mjs)`); continue; }
+    // El dueño pudo asignarlo a otra persona desde el panel: no se le quita.
+    const ligada = tarjetas.find(x => x.epc === t.epc);
+    if (ligada) { console.log(`  ${t.que}: ya está ligada a ${ligada.nombre}, no se cambia`); continue; }
+    const m = buscarEnMiembros(miembros, t.socio);
+    if (!m) { console.log(`  ${t.que}: no encontré a ${t.socio.nombre} (corre socios-rfid.mjs)`); continue; }
     const r = exigir(await pedir('POST', `/api/gyms/${gymId}/acceso/tarjetas`, { cuerpo: { epc: t.epc, userId: m.id }, token }), 'ligar ' + t.que);
     console.log(`  ${t.que} ${t.epc} → ${r.nombre}`);
   }
