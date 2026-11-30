@@ -50,7 +50,7 @@ public class MostradorService {
         if (!METODOS.contains(metodo)) {
             throw new TiendaException(HttpStatus.BAD_REQUEST, "Elige cobrar en efectivo, con tarjeta, con PayPal o con pago en tienda.");
         }
-        List<PedidoService.Linea> lineas = revisarTicket(carritos.catalogo(gymId), partidas, totalVisto);
+        List<PedidoService.Linea> lineas = revisarTicket(carritos.catalogo(gymId), partidas, totalVisto, cliente != null);
         double total = PedidoService.centavos(lineas.stream().mapToDouble(l -> l.precioUnitario() * l.cantidad()).sum());
         if ("efectivo".equals(metodo) && (recibido == null || recibido + 0.009 < total)) {
             throw new TiendaException(HttpStatus.BAD_REQUEST, "El efectivo recibido no alcanza para " + CarritoService.dinero(total) + ".");
@@ -97,9 +97,9 @@ public class MostradorService {
 
     // La página de pago de Stripe para cobrar el ticket con tarjeta. El ticket se
     // revisa igual que al cobrar; la sesión es del dueño y del canal mostrador.
-    public Map<String, Object> sesionTarjeta(User dueno, String gymId, List<PartidaTicket> partidas, Double totalVisto,
+    public Map<String, Object> sesionTarjeta(User dueno, String gymId, User cliente, List<PartidaTicket> partidas, Double totalVisto,
                                              String returnUrl, String cancelUrl, String hostPropio) {
-        List<PedidoService.Linea> lineas = revisarTicket(carritos.catalogo(gymId), partidas, totalVisto);
+        List<PedidoService.Linea> lineas = revisarTicket(carritos.catalogo(gymId), partidas, totalVisto, cliente != null);
         double total = PedidoService.centavos(lineas.stream().mapToDouble(l -> l.precioUnitario() * l.cantidad()).sum());
         List<PagosService.Concepto> conceptos = lineas.stream()
                 .map(l -> new PagosService.Concepto(l.titulo() + (l.variante() == null || l.variante().isBlank() || "Única".equals(l.variante()) ? "" : " · " + l.variante()),
@@ -110,9 +110,9 @@ public class MostradorService {
 
     // La orden de PayPal para cobrar el ticket: se aprueba en la página de PayPal
     // en la pantalla del panel. Es del dueño, de este gimnasio y del canal mostrador.
-    public Map<String, Object> ordenPaypal(User dueno, String gymId, List<PartidaTicket> partidas, Double totalVisto,
+    public Map<String, Object> ordenPaypal(User dueno, String gymId, User cliente, List<PartidaTicket> partidas, Double totalVisto,
                                            String returnUrl, String cancelUrl, String hostPropio) {
-        List<PedidoService.Linea> lineas = revisarTicket(carritos.catalogo(gymId), partidas, totalVisto);
+        List<PedidoService.Linea> lineas = revisarTicket(carritos.catalogo(gymId), partidas, totalVisto, cliente != null);
         double total = PedidoService.centavos(lineas.stream().mapToDouble(l -> l.precioUnitario() * l.cantidad()).sum());
         int articulos = lineas.stream().mapToInt(PedidoService.Linea::cantidad).sum();
         return pagos.crearOrdenPaypal(dueno, gymId, Pedido.CANAL_MOSTRADOR, total, articulos, returnUrl, cancelUrl, hostPropio);
@@ -121,7 +121,12 @@ public class MostradorService {
     // Revisa el ticket del mostrador contra lo que hoy está a la venta: solo lo
     // publicado, nunca más piezas de las disponibles y un solo plan que
     // extienda la membresía. Si algo cambió, se avisa y no se cobra.
-    private List<PedidoService.Linea> revisarTicket(Map<String, CarritoService.Elegible> cat, List<PartidaTicket> partidas, Double totalVisto) {
+    //
+    // Una membresía necesita cliente: sin él se cobraría y no se activaría a
+    // nadie. Se revisa aquí, antes de abrir Stripe o PayPal y de usar el pago.
+    // La visita de un día y la inscripción sí se venden al público en general.
+    private List<PedidoService.Linea> revisarTicket(Map<String, CarritoService.Elegible> cat, List<PartidaTicket> partidas,
+                                                    Double totalVisto, boolean conCliente) {
         if (partidas == null || partidas.isEmpty()) {
             throw new TiendaException(HttpStatus.BAD_REQUEST, "El ticket está vacío.");
         }
@@ -136,6 +141,7 @@ public class MostradorService {
         List<PedidoService.Linea> lineas = new ArrayList<>();
         List<String> avisos = new ArrayList<>();
         String plan = null;
+        String sinCliente = null;
         for (Map.Entry<String, Integer> en : cantidades.entrySet()) {
             CarritoService.Elegible e = cat.get(en.getKey());
             int cantidad = en.getValue();
@@ -156,6 +162,7 @@ public class MostradorService {
                         throw new TiendaException(HttpStatus.BAD_REQUEST, "Solo puede ir un plan por venta: «" + plan + "» y «" + titulo + "».");
                     }
                     plan = titulo;
+                    if (!conCliente && !duracion.get().esVisita()) sinCliente = titulo;
                 }
             }
             Integer disponible = CarritoService.disponible(e.variante());
@@ -167,6 +174,9 @@ public class MostradorService {
         }
         if (!avisos.isEmpty()) {
             throw new TiendaException(HttpStatus.CONFLICT, "El ticket cambió. Revísalo antes de cobrar.", Map.of("avisos", avisos));
+        }
+        if (sinCliente != null) {
+            throw new TiendaException(HttpStatus.BAD_REQUEST, "Elige al cliente para cobrar «" + sinCliente + "»: es a quien se le activa la membresía.");
         }
         double total = PedidoService.centavos(lineas.stream().mapToDouble(l -> l.precioUnitario() * l.cantidad()).sum());
         if (totalVisto == null || Math.abs(total - totalVisto) > 0.009) {

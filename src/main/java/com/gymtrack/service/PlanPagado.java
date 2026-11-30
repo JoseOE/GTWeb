@@ -19,4 +19,9 @@ public record PlanPagado(String planId, String nombre, String unidad, int cantid
     public boolean esPorMes() {
         return "mes".equals(unidad);
     }
+
+    // Pase de un solo día: se le puede vender a alguien sin cuenta.
+    public boolean esVisita() {
+        return "dia".equals(unidad) && cantidad == 1;
+    }
 }

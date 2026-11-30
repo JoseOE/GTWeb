@@ -41,19 +41,13 @@ public class MostradorController {
     // → {"pedido": {...}, "cambio": 42.0}. Con "tienda" el pedido queda pendiente
     // de pago y pedido.paynet trae la ficha (referencia, vence, fichaUrl).
     // Si algo del ticket cambió: 409 {"error": "...", "avisos": ["...", ...]}.
+    // Una membresía sin cliente: 400 (menos la visita de un día y la inscripción).
     @PostMapping("/cobrar")
     public Map<String, Object> cobrar(@PathVariable String gymId,
                                       @RequestHeader(value = AccesoService.ENCABEZADO, required = false) String userId,
                                       @RequestBody CobroRequest request) {
         User dueno = dueno(gymId, userId);
-        User cliente = null;
-        if (request.getClienteId() != null && !request.getClienteId().isBlank()) {
-            // Cualquier miembro vinculado a este gimnasio, aun con la solicitud
-            // pendiente: en recepción el dueño decide a quién le cobra.
-            cliente = userRepository.findById(request.getClienteId())
-                    .filter(u -> "member".equals(u.getRole()) && gymId.equals(u.getGymId()))
-                    .orElseThrow(() -> new TiendaException(HttpStatus.BAD_REQUEST, "Ese cliente no es miembro de tu gimnasio."));
-        }
+        User cliente = cliente(gymId, request.getClienteId());
         MostradorService.VentaMostrador venta = mostrador.cobrar(dueno, gymId, cliente, request.getPartidas(),
                 request.getMetodo(), request.getRecibido(), request.getDatos(), request.getTotalVisto());
         Map<String, Object> respuesta = new LinkedHashMap<>();
@@ -70,7 +64,7 @@ public class MostradorController {
         return respuesta;
     }
 
-    // POST /stripe/sesion {"partidas": [...], "totalVisto": 458, "returnUrl": "...", "cancelUrl": "..."}
+    // POST /stripe/sesion {"partidas": [...], "clienteId": null | "...", "totalVisto": 458, "returnUrl": "...", "cancelUrl": "..."}
     // → {id, url}: la página de pago de Stripe para cobrar el ticket con tarjeta.
     // Al pagar vuelve a returnUrl con ?session_id=cs_... y el panel cobra con
     // {"metodo": "tarjeta", "datos": {"sesion": "cs_..."}}.
@@ -79,11 +73,11 @@ public class MostradorController {
                                              @RequestHeader(value = AccesoService.ENCABEZADO, required = false) String userId,
                                              @RequestBody SesionRequest request, HttpServletRequest http) {
         User dueno = dueno(gymId, userId);
-        return mostrador.sesionTarjeta(dueno, gymId, request.getPartidas(), request.getTotalVisto(),
+        return mostrador.sesionTarjeta(dueno, gymId, cliente(gymId, request.getClienteId()), request.getPartidas(), request.getTotalVisto(),
                 request.getReturnUrl(), request.getCancelUrl(), http.getServerName());
     }
 
-    // POST /paypal/orden {"partidas": [...], "totalVisto": 458, "returnUrl": "...", "cancelUrl": "..."}
+    // POST /paypal/orden {"partidas": [...], "clienteId": null | "...", "totalVisto": 458, "returnUrl": "...", "cancelUrl": "..."}
     // → {id, monto, moneda, aprobarUrl}: la página de PayPal para aprobar el pago.
     // Al aprobar vuelve a returnUrl con ?token=<orden>&PayerID=... y el panel
     // cobra con {"metodo": "paypal", "datos": {"token": ..., "payerId": ...}}.
@@ -92,7 +86,7 @@ public class MostradorController {
                                            @RequestHeader(value = AccesoService.ENCABEZADO, required = false) String userId,
                                            @RequestBody SesionRequest request, HttpServletRequest http) {
         User dueno = dueno(gymId, userId);
-        return mostrador.ordenPaypal(dueno, gymId, request.getPartidas(), request.getTotalVisto(),
+        return mostrador.ordenPaypal(dueno, gymId, cliente(gymId, request.getClienteId()), request.getPartidas(), request.getTotalVisto(),
                 request.getReturnUrl(), request.getCancelUrl(), http.getServerName());
     }
 
@@ -101,11 +95,25 @@ public class MostradorController {
         return acceso.exigirUsuario(userId);
     }
 
+    // A quién se le vende; null = público en general. Vale cualquier miembro
+    // vinculado a este gimnasio, aun con la solicitud pendiente: en recepción
+    // el dueño decide a quién le cobra.
+    private User cliente(String gymId, String clienteId) {
+        if (clienteId == null || clienteId.isBlank()) return null;
+        return userRepository.findById(clienteId)
+                .filter(u -> "member".equals(u.getRole()) && gymId.equals(u.getGymId()))
+                .orElseThrow(() -> new TiendaException(HttpStatus.BAD_REQUEST, "Ese cliente no es miembro de tu gimnasio."));
+    }
+
     public static class SesionRequest {
+        private String clienteId;
         private List<MostradorService.PartidaTicket> partidas;
         private Double totalVisto;
         private String returnUrl;
         private String cancelUrl;
+
+        public String getClienteId() { return clienteId; }
+        public void setClienteId(String clienteId) { this.clienteId = clienteId; }
 
         public List<MostradorService.PartidaTicket> getPartidas() { return partidas; }
         public void setPartidas(List<MostradorService.PartidaTicket> partidas) { this.partidas = partidas; }

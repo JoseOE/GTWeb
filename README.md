@@ -572,7 +572,7 @@ Los rechazos llegan al checkout como 402 con el mensaje para el comprador, y el 
 
 - **El ticket.** Vive en el navegador del panel (y en `localStorage`, así que sobrevive a recargar la página): agregar, cambiar y quitar productos es instantáneo.
 - **Al cobrar.** El ticket llega completo. `MostradorService` lo revisa contra lo que hoy está a la venta (existencias, precios, un solo plan) y lo cobra con el mismo `PedidoService` que la tienda. Si algo cambió responde 409 con `avisos`; la página recarga el catálogo y muestra el ticket corregido.
-- **El cliente.** Se elige al cobrar: un miembro del gimnasio (en cualquier estado) o `null` para "Público en general".
+- **El cliente.** Se elige al cobrar: un miembro del gimnasio (en cualquier estado) o `null` para "Público en general". **Una membresía necesita cliente:** sin él, Spring responde 400 antes de abrir Stripe o PayPal y antes de cobrar, porque no habría a quién activársela. La visita de un día y la inscripción sí se venden al público en general. Si al volver de pagar se perdió el cliente, el panel lo pide y cobra con el mismo pago.
 - **Efectivo.** `metodo: "efectivo"` exige `recibido` ≥ total, calcula el cambio y cobra al momento.
 - **Tarjeta.** `metodo: "tarjeta"` usa el token del simulador de Stripe como terminal.
 - **Entrega.** La venta se entrega en el acto, así que bajan las existencias (no se apartan).

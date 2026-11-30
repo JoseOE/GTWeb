@@ -108,6 +108,8 @@ function initMostrador() {
             ? '<i class="bx bx-user-check"></i> ' + escapeHtml(m.nombre) + ' <small class="text-body-secondary">· ' + escapeHtml(m.email) + '</small>'
             : '<i class="bx bx-user"></i> Público en general';
         document.getElementById('mostrador-cliente-quitar').classList.toggle('d-none', !m);
+        if (m) errorMostrador('');
+        pintarAvisoCliente();
     }
 
     // ─── Forma de cobro ───
@@ -133,6 +135,15 @@ function initMostrador() {
         const metodo = metodoMostrador();
         const boton = document.getElementById('mostrador-cobrar');
         errorMostrador('');
+        // Sin cliente no hay a quién activarle la membresía: no se cobra ni se
+        // abre Stripe o PayPal. Si el pago ya venía aprobado, se conserva.
+        const sinCliente = planSinCliente();
+        if (sinCliente) {
+            errorMostrador('Elige al cliente para cobrar «' + sinCliente.nombre + '»: es a quien se le activa la membresía.'
+                + (mostradorRegreso && mostradorRegreso.metodo === metodo ? ' El pago ya está aprobado: elígelo y pulsa Cobrar, sin pagar otra vez.' : ''));
+            clienteBuscar.focus();
+            return;
+        }
         const cuerpo = {
             partidas: mostradorTicket.map(p => ({ varianteId: p.varianteId, cantidad: p.cantidad })),
             clienteId: mostradorCliente ? mostradorCliente.id : null, metodo, totalVisto: mostradorCarrito.total
@@ -154,12 +165,12 @@ function initMostrador() {
         } else {
             // Se abre la página de pago de Stripe o de PayPal; al volver, la venta se cobra sola.
             const base = location.origin + location.pathname.replace(/[^/]*$/, '');
-            try { sessionStorage.setItem('mostradorCliente', JSON.stringify(mostradorCliente)); } catch (e) { /* sin almacenamiento: vuelve como público en general */ }
+            try { sessionStorage.setItem('mostradorCliente', JSON.stringify(mostradorCliente)); } catch (e) { /* sin almacenamiento: al volver se elige otra vez */ }
             const paypal = metodo === 'paypal';
             preparar = apiTienda('/api/gyms/' + gymId + '/mostrador/' + (paypal ? 'paypal/orden' : 'stripe/sesion'), {
                 method: 'POST',
                 body: JSON.stringify({
-                    partidas: cuerpo.partidas, totalVisto: cuerpo.totalVisto,
+                    partidas: cuerpo.partidas, clienteId: cuerpo.clienteId, totalVisto: cuerpo.totalVisto,
                     returnUrl: base + 'bienvenido.html?cobro=' + metodo,
                     cancelUrl: base + 'bienvenido.html?cobro=cancelado&metodo=' + metodo
                 })
@@ -346,6 +357,22 @@ function planEnTicket() {
         if (e && e.producto.tipo === 'membresia' && e.producto.plan && e.producto.plan.duracionUnidad) return e.producto;
     }
     return null;
+}
+
+// El plan del ticket que necesita un cliente y todavía no lo tiene. La visita
+// de un día sí se vende al público en general (igual que en MostradorService).
+function planSinCliente() {
+    const producto = mostradorCliente ? null : planEnTicket();
+    const esVisita = producto && producto.plan.duracionUnidad === 'dia' && producto.plan.duracionCantidad === 1;
+    return esVisita ? null : producto;
+}
+
+function pintarAvisoCliente() {
+    const producto = planSinCliente();
+    const aviso = document.getElementById('mostrador-cliente-aviso');
+    aviso.textContent = producto
+        ? 'Elige a quién se le activa «' + producto.nombre + '». Si aún no tiene cuenta, dalo de alta en Mis Usuarios.' : '';
+    aviso.classList.toggle('d-none', !producto);
 }
 
 function agregarAlTicket(varianteId) {
@@ -626,6 +653,7 @@ function pintarTicket(avisos) {
             <div class="d-flex justify-content-between align-items-baseline mt-1"><span class="fw-bold">Total</span><span class="fs-4 fw-bold">${dinero(c.total)}</span></div>`;
     pintarBilletes();
     actualizarCobro();
+    pintarAvisoCliente();
     pintarCatalogoMostrador();
 }
 

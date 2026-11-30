@@ -124,6 +124,39 @@ const stockDespues = (await api('GET', `/api/gyms/${gymId}/productos/${agua.id}`
 ok(stockDespues.existencias === stockAntes.existencias - 3 && stockDespues.disponible === stockAntes.disponible - 3, 'se entregó en el acto: bajan existencias y disponible',
   { antes: [stockAntes.existencias, stockAntes.disponible], despues: [stockDespues.existencias, stockDespues.disponible] });
 
+// Una membresía necesita cliente: sin él se cobraría y no se activaría a nadie.
+const soloMensual = { partidas: [{ varianteId: mensualV.id, cantidad: 1 }], totalVisto: mensualV.precio };
+const faltaCliente = x => x.status === 400 && /Elige al cliente/.test(x.body?.error) && x.body.error.includes('Mensual');
+const ventasAntes = (await api('GET', `/api/gyms/${gymId}/ventas/pedidos`, null, owner)).body.total;
+r = await cobrar({ ...soloMensual, metodo: 'efectivo', recibido: 99999 });
+ok(faltaCliente(r), 'membresía en efectivo sin cliente → 400', r.body.error);
+r = await cobrar({ ...soloMensual, clienteId: '', metodo: 'tienda' });
+ok(faltaCliente(r), 'membresía con pago en tienda sin cliente → 400 (no se genera la ficha)', r.body.error);
+r = await cobrar({ partidas: [{ varianteId: aguaV.id, cantidad: 1 }, ...soloMensual.partidas], metodo: 'efectivo', recibido: 99999, totalVisto: mensualV.precio + aguaV.precio });
+ok(faltaCliente(r), 'membresía junto con un producto, sin cliente → 400', r.body.error);
+const urls = { returnUrl: API + '/bienvenido.html?cobro=x', cancelUrl: API + '/bienvenido.html?cobro=cancelado' };
+for (const ruta of ['stripe/sesion', 'paypal/orden']) {
+  r = await api('POST', `/api/gyms/${gymId}/mostrador/${ruta}`, { ...soloMensual, ...urls }, owner);
+  ok(faltaCliente(r), ruta + ': sin cliente no se abre la página de pago', r.body.error);
+  r = await api('POST', `/api/gyms/${gymId}/mostrador/${ruta}`, { ...soloMensual, ...urls, clienteId: 'no-existe' }, owner);
+  ok(r.status === 400 && /no es miembro/.test(r.body.error), ruta + ': un cliente de fuera → 400', r.body.error);
+}
+r = await api('POST', `/api/gyms/${gymId}/mostrador/paypal/orden`, { ...soloMensual, ...urls, clienteId: member }, owner);
+ok(r.status === 200 && r.body.aprobarUrl, 'con cliente sí se abre la de PayPal', r.body.error || r.body.monto);
+const tPlan = (await token('4242424242424242', owner)).token;
+r = await cobrar({ ...soloMensual, metodo: 'tarjeta', datos: { token: tPlan } });
+ok(faltaCliente(r), 'membresía con tarjeta sin cliente → 400', r.body.error);
+r = await api('GET', `/api/gyms/${gymId}/ventas/pedidos`, null, owner);
+ok(typeof ventasAntes === 'number' && r.body.total === ventasAntes, 'ningún intento sin cliente dejó una venta', [ventasAntes, r.body.total]);
+r = await cobrar({ ...soloMensual, clienteId: member, metodo: 'tarjeta', datos: { token: tPlan } });
+ok(r.status === 200 && r.body.pedido.estado === 'pagado' && r.body.cliente.fechaProximoPago > venceDespues,
+  'el mismo pago sirve al elegir al cliente y extiende su membresía', r.body.error || r.body.cliente.fechaProximoPago);
+for (const nombre of ['Visita', 'Inscripción']) {
+  const v = varDe(planes[nombre].varianteId);
+  r = await cobrar({ partidas: [{ varianteId: v.id, cantidad: 1 }], metodo: 'efectivo', recibido: 99999, totalVisto: v.precio });
+  ok(r.status === 200 && r.body.pedido.cliente === 'Público en general', nombre + ': sí se vende sin cliente', r.body.error || r.body.pedido.total);
+}
+
 const tTerminal = await token('5555555555554444', owner);
 r = await cobrar({ partidas: [{ varianteId: aguaV.id, cantidad: 1 }], clienteId: null, metodo: 'tarjeta', datos: { token: tTerminal.token }, totalVisto: aguaV.precio });
 ok(r.status === 200 && r.body.pedido.cliente === 'Público en general' && r.body.pedido.detallePago === 'Mastercard •••• 4444', 'tarjeta en terminal al público en general',
