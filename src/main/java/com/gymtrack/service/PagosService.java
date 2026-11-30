@@ -271,36 +271,9 @@ public class PagosService {
         return v;
     }
 
-    // Resultados de PayPal que se pueden simular en pruebas, y el código del
-    // sandbox de PayPal (negative testing) que produce cada uno.
-    public static final Map<String, String> SIMULACIONES_PAYPAL = Map.of(
-            "sin_fondos", "INSTRUMENT_DECLINED",
-            "cuenta_invalida", "PAYER_CANNOT_PAY");
-
-    // Se puede simular en el CI (simulado) y con PayPal en sandbox; nunca en producción.
-    public boolean paypalSimulable() {
-        return !sandbox || paypal.esSandbox();
-    }
-
     // Al volver de PayPal: la orden debe ser de quien paga, de su gimnasio y
     // canal, por este total y sin usar. Se captura al crear el pedido.
-    // datos.simular ("sin_fondos" | "cuenta_invalida") hace que la captura
-    // falle como en ese caso, solo en pruebas (paypalSimulable).
     public Map<String, Object> consumirPaypal(String userId, String gymId, String canal, double total, Map<String, Object> datos) {
-        Object simular = datos == null ? null : datos.get("simular");
-        if (simular != null && !"".equals(simular) && !"aprobado".equals(simular)) {
-            if (!paypalSimulable() || !SIMULACIONES_PAYPAL.containsKey(simular.toString())) {
-                throw new TiendaException(HttpStatus.BAD_REQUEST, "Ese resultado de PayPal no se puede simular aquí.");
-            }
-        } else {
-            simular = null;
-        }
-        Map<String, Object> seguros = new LinkedHashMap<>(consumirPaypalSinSimular(userId, gymId, canal, total, datos));
-        if (simular != null) seguros.put("simular", simular.toString());
-        return seguros;
-    }
-
-    private Map<String, Object> consumirPaypalSinSimular(String userId, String gymId, String canal, double total, Map<String, Object> datos) {
         if (!sandbox) return paypalSim.consumir(userId, gymId, canal, total, datos);
         if (datos != null && Boolean.TRUE.equals(datos.get("vinculo"))) {
             throw new TiendaException(HttpStatus.BAD_REQUEST, "La cuenta PayPal vinculada ya no está disponible. Paga con PayPal para aprobar el pago.");
@@ -331,10 +304,6 @@ public class PagosService {
     // Lo llama PedidoService con el inventario ya apartado: captura el cargo de
     // Stripe, la orden de PayPal o pide a Openpay la ficha de Paynet.
     public SimuladorPagoService.Resultado autorizar(PedidoService.Venta v, String orderId, double total) {
-        // En el CI la simulación de PayPal falla aquí mismo, con el mismo mensaje que el sandbox.
-        if (!sandbox && MetodosPago.PAYPAL.equals(v.proveedor()) && v.datos() != null && v.datos().get("simular") != null) {
-            throw rechazoPaypal(SIMULACIONES_PAYPAL.get(v.datos().get("simular").toString()));
-        }
         if (!sandbox || MetodosPago.EFECTIVO.equals(v.proveedor())) {
             return simuladores.autorizar(v.proveedor(), v.datos(), total);
         }
@@ -351,9 +320,6 @@ public class PagosService {
     public SimuladorPagoService.Resultado cobrarSuscripcion(String proveedor, Map<String, Object> datos, double total) {
         if (!MetodosPago.STRIPE.equals(proveedor) && !MetodosPago.PAYPAL.equals(proveedor)) {
             throw new TiendaException(HttpStatus.BAD_REQUEST, "La suscripción se paga con tarjeta o con PayPal.");
-        }
-        if (!sandbox && MetodosPago.PAYPAL.equals(proveedor) && datos != null && datos.get("simular") != null) {
-            throw rechazoPaypal(SIMULACIONES_PAYPAL.get(datos.get("simular").toString()));
         }
         if (!sandbox) return simuladores.autorizar(proveedor, datos, total);
         return MetodosPago.STRIPE.equals(proveedor) ? capturarStripe(datos, total) : capturarPaypal(datos, total);
@@ -431,13 +397,9 @@ public class PagosService {
     private SimuladorPagoService.Resultado capturarPaypal(Map<String, Object> datos, double total) {
         String id = datos == null || datos.get("orden") == null ? null : datos.get("orden").toString();
         if (id == null) throw new TiendaException(HttpStatus.PAYMENT_REQUIRED, "Falta aprobar el pago en PayPal. Vuelve a intentarlo.");
-        Object simular = datos.get("simular");
-        String codigo = simular == null ? null : SIMULACIONES_PAYPAL.get(simular.toString());
         Map<String, Object> r;
         try {
-            // Con una simulación, cada intento es otra llamada (no la idempotente de la captura real).
-            r = paypal.post("/v2/checkout/orders/" + id + "/capture", Map.of(),
-                    codigo == null ? "captura-" + id : "simulacion-" + id + "-" + System.nanoTime(), codigo);
+            r = paypal.post("/v2/checkout/orders/" + id + "/capture", Map.of(), "captura-" + id);
         } catch (PaypalApi.ErrorPaypal e) {
             if ("ORDER_NOT_APPROVED".equals(e.getMessage()) || "PAYER_ACTION_REQUIRED".equals(e.getMessage())) {
                 throw new TiendaException(HttpStatus.BAD_REQUEST, "Todavía no apruebas el pago en PayPal.");

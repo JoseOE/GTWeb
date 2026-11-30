@@ -154,7 +154,7 @@ Marca ✔ en cada celda y guarda la captura en `docs/capturas/`.
 
 ## 5. Casos de prueba de pago (criterios 09 y 14)
 
-Cada forma de pago se prueba con tres casos: con saldo suficiente, sin saldo y con una tarjeta o cuenta vencida o inválida. En los rechazos no se cobra, no se crea el pedido y el inventario no cambia. Sirven en la tienda web, en el mostrador del panel y en la app.
+La tarjeta se prueba con tres casos: con saldo suficiente, sin saldo y vencida o inválida. En PayPal se prueba el pago aprobado y el cancelado; sus rechazos se explican abajo. En los rechazos no se cobra, no se crea el pedido y el inventario no cambia. Sirven en la tienda web, en el mostrador del panel y en la app.
 
 **Tarjeta (Stripe, modo de prueba).** Cualquier nombre, una fecha futura y cualquier CVC de 3 dígitos.
 
@@ -165,13 +165,14 @@ Cada forma de pago se prueba con tres casos: con saldo suficiente, sin saldo y c
 | 3. Vencida | `4000 0000 0000 0069` | Rechazada por tarjeta vencida |
 | 3. Inválida | `4242 4242 4242 4241` | Stripe no acepta el número |
 
-**PayPal (sandbox).** Se paga con la cuenta compradora Personal del PayPal Developer Dashboard. En sandbox, una cuenta de prueba casi siempre aprueba, aunque tenga saldo en cero, porque PayPal usa su tarjeta ligada como respaldo. Por eso los rechazos se piden con el *negative testing* oficial de PayPal: arriba del botón de PayPal, el selector **Simular el resultado de PayPal** hace que GymTrack capture el pago con el encabezado `PayPal-Mock-Response`, y el sandbox de PayPal responde el error real. El selector solo aparece en modo de prueba; con PayPal en producción se oculta y el servidor lo rechaza.
+**PayPal (sandbox).** Se paga con la cuenta compradora Personal del PayPal Developer Dashboard. En sandbox, una cuenta de prueba casi siempre aprueba, aunque tenga saldo en cero, porque PayPal usa su tarjeta ligada como respaldo. El resultado siempre lo da PayPal: la página y la app no permiten elegirlo.
 
-| Caso | Selector | Respuesta de PayPal |
+| Caso | Qué se hace | Resultado |
 |---|---|---|
-| 1. Saldo suficiente | Aprobado | Captura completada: se crea el pedido |
-| 2. Sin saldo suficiente | Sin fondos suficientes | `INSTRUMENT_DECLINED` |
-| 3. Cuenta vencida o inválida | Cuenta inválida o vencida | `PAYER_CANNOT_PAY` |
+| 1. Pago aprobado | Entrar con la cuenta compradora y aprobar | Captura completada: se crea el pedido |
+| 2. Pago cancelado | Cancelar en la página de PayPal | No se cobra ni se crea el pedido |
+
+**Rechazos de PayPal.** Si PayPal rechaza el cobro por falta de fondos (`INSTRUMENT_DECLINED`) o porque la cuenta no puede pagar (`PAYER_CANNOT_PAY`), GymTrack muestra el motivo. El 28 de octubre de 2026 las dos respuestas se comprobaron con el *negative testing* del sandbox de PayPal, con un selector de prueba que después se quitó. Hoy las pruebas automáticas revisan un rechazo por falta de saldo con el simulador interno, no con PayPal (`pruebas/paypal-resultado.mjs`).
 
 **Efectivo en tiendas (Openpay / Paynet).** Se genera la ficha con su referencia y código de barras. En el sandbox se paga desde el panel de Openpay (Paynet → Pagos → la ficha → Simular pago), y el pedido pasa a pagado. Si no se paga en 72 horas, la ficha vence y lo apartado se libera.
 

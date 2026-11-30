@@ -75,12 +75,10 @@ public class PagosController {
         return Map.of("recibido", true);
     }
 
-    // GET /api/pagos/modo → {modo: "sandbox" | "simulado", simularPaypal: true|false}:
-    // la página y la app dicen "modo de prueba" y qué cuentas de prueba usar, y si
-    // muestran el selector para simular un pago de PayPal rechazado.
+    // GET /api/pagos/modo → {modo: "sandbox" | "simulado"}: cómo cobra el servidor.
     @GetMapping("/api/pagos/modo")
     public Map<String, Object> modo() {
-        return Map.of("modo", pagos.sandbox() ? PagosService.SANDBOX : "simulado", "simularPaypal", pagos.paypalSimulable());
+        return Map.of("modo", pagos.sandbox() ? PagosService.SANDBOX : "simulado");
     }
 
     private Map<String, Object> carritoSinCambios(User comprador, String canal) {

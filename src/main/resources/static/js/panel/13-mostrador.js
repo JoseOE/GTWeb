@@ -271,7 +271,7 @@ function initMostrador() {
         const metodo = cobro === 'paypal' || regreso.get('metodo') === 'paypal' ? 'paypal' : 'tarjeta';
         let pagada = null;
         if (cobro === 'tarjeta' && regreso.get('session_id')) pagada = { sesion: regreso.get('session_id') };
-        if (cobro === 'paypal' && regreso.get('token')) pagada = { token: regreso.get('token'), payerId: regreso.get('PayerID'), ...PaypalSimular.tomar() };
+        if (cobro === 'paypal' && regreso.get('token')) pagada = { token: regreso.get('token'), payerId: regreso.get('PayerID') };
         history.replaceState(null, '', location.pathname);
         const tab = document.getElementById('tab-mostrador');
         if (tab) tab.click();
